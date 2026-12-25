@@ -9,7 +9,7 @@
 <script>
 (()=>{
 const KEY='seed-engine-v20', OLD_KEY='seed-engine-v14', $=id=>document.getElementById(id);let docs={},current='',editing=true,sorted=false;
-const starter={'시작하기':'# The Seed Engine\n개인용 위키 연습장입니다.\n\n== 문법 ==\n굵게: '''굵게'''\n기울임: ''기울임''\n내부 링크: [[도움말]]\n틀 호출: [include(틀:공지)]','도움말':'== 기본 문법 ==\n* 목록 항목\n** 하위 항목\n> 인용문\n\n[[시작하기]] 문서로 이동할 수 있습니다.','틀:공지':'{{{제목|공지}}}\n{{{내용|안내 문구입니다.}}}'};
+const starter={"시작하기":"# The Seed Engine\n개인용 위키 연습장입니다.\n\n== 문법 ==\n굵게: '''굵게'''\n기울임: ''기울임''\n내부 링크: [[도움말]]\n틀 호출: [include(틀:공지)]","도움말":"== 기본 문법 ==\n* 목록 항목\n** 하위 항목\n> 인용문\n\n[[시작하기]] 문서로 이동할 수 있습니다.","틀:공지":"{{{제목|공지}}}\n{{{내용|안내 문구입니다.}}}"};
 function persist(){localStorage.setItem(KEY,JSON.stringify(docs))}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function parseArgs(s){let a=[],b='',d=0;for(const c of s){if(c==='(')d++;if(c===')')d--;if(c===','&&d===0){a.push(b);b=''}else b+=c}a.push(b);return a}
