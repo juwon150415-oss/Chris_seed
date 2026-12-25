@@ -48,51 +48,112 @@ async function encrypt(){let iv=crypto.getRandomValues(new Uint8Array(12)),plain
 async function decrypt(value){let a=value instanceof ArrayBuffer?new Uint8Array(value):new Uint8Array(value);if(a.length<34||a[0]!==83||a[1]!==69||a[2]!==69||a[3]!==68)throw Error('바이너리 형식 오류');let plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(5,17)},key,a.slice(17)),o=JSON.parse(new TextDecoder().decode(plain)),out={};for(let [n,v] of Object.entries(o.documents||{}))if(v&&typeof v.text==='string')out[n]={text:v.text,history:Array.isArray(v.history)?v.history.slice(0,30):[]};return out}
 async function persist(){await put(DATA,await encrypt());$('vaultState').textContent='🔒 암호화 저장 완료 · '+new Date().toLocaleTimeString('ko-KR')}
 async function init(){if(!crypto.subtle||!indexedDB)throw Error('Web Crypto 또는 IndexedDB 미지원');db=await openDB();key=await get(KEYID);if(!key){key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await put(KEYID,key)}let bin=await get(DATA);if(bin)docs=await decrypt(bin);else{for(let k of LEGACY){try{let o=JSON.parse(localStorage.getItem(k)||'null');if(o&&Object.keys(o).length){for(let [n,v] of Object.entries(o))if(typeof v==='string')docs[n]={text:v,history:[]};else if(v&&typeof v.text==='string')docs[n]={text:v.text,history:v.history||[]};break}}catch(e){}}if(!Object.keys(docs).length)for(let [n,t] of Object.entries(starter))docs[n]={text:t,history:[]};await persist();LEGACY.forEach(k=>localStorage.removeItem(k))}$('vaultState').textContent='🔒 AES-256-GCM 암호화 저장 중'}
-function args(s){let a=[],b='',d=0,q='';for(let i=0;i<s.length;i++){let c=s[i];if(q){b+=c;if(c===q)q='';continue}if(c==='"'||c==="'"){q=c;b+=c;continue}if(c==='\\'&&s[i+1]===','){b+=',';i++;continue}if(c==='(')d++;if(c===')')d--;if(c===','&&!d){a.push(b.trim());b=''}else b+=c}a.push(b.trim());return a}
-function includes(s,stack=[]){return s.replace(/\[include\(([\s\S]*?)\)\]/g,(m,arg)=>{let a=args(arg),n=(a.shift()||'').trim();if(!n)return '[틀 이름 누락]';if(stack.includes(n))return '[순환 include]';if(stack.length>10)return '[include 깊이 제한]';if(!docs[n])return '[문서 없음: '+n+']';let p={};a.forEach(x=>{let i=x.indexOf('=');if(i>0)p[x.slice(0,i).trim()]=x.slice(i+1).trim()});let t=docs[n].text.replace(/@([\w가-힣_]+)@/g,(x,k)=>p[k]??'').replace(/\{\{\{([\w가-힣_]+)(?:\|([\s\S]*?))?\}\}\}/g,(x,k,v)=>p[k]??v??'');return includes(t,[...stack,n])})}
-function style(s){let ok=['color','background','background-color','border','border-top','border-left','border-right','border-bottom','border-radius','padding','margin','text-align','font-size','font-weight','width','max-width'];return s.split(';').map(x=>{let i=x.indexOf(':');if(i<1)return '';let k=x.slice(0,i).trim().toLowerCase(),v=x.slice(i+1).trim();if(!ok.includes(k)||/url\s*\(|expression|javascript|position|z-index/i.test(v))return '';if(k==='text-align'&&!/^(left|right|center|justify)$/.test(v))return '';if(k==='font-size'&&!/^[\d.]+(px|em|rem|%)$/.test(v))return '';return k+':'+v}).filter(Boolean).join(';')}
-function inline(s){
+function scanDelimited(s,start,open,close){
+ let depth=1,q='',esc=false;
+ for(let i=start+open.length;i<s.length;i++){
+  const c=s[i];
+  if(esc){esc=false;continue}
+  if(c==='\\'){esc=true;continue}
+  if(q){if(c===q)q='';continue}
+  if(c==='"'||c==="'"){q=c;continue}
+  if(s.startsWith(open,i)){depth++;i+=open.length-1;continue}
+  if(s.startsWith(close,i)){if(--depth===0)return {body:s.slice(start+open.length,i),end:i+close.length};i+=close.length-1}
+ }
+ return null;
+}
+function args(s){
+ const out=[];let part='',depth=0,q='',esc=false;
+ for(const c of s){if(esc){part+=c;esc=false;continue}if(c==='\\'){esc=true;part+=c;continue}if(q){part+=c;if(c===q)q='';continue}if(c==='"'||c==="'"){q=c;part+=c;continue}if('([{'.includes(c))depth++;if(')]}'.includes(c))depth--;if(c===','&&depth===0){out.push(part.trim());part=''}else part+=c}
+ out.push(part.trim());return out;
+}
+function includes(source,stack=[]){
+ return source.replace(/\[include\(([\s\S]*?)\)\]/gi,(whole,arg)=>{
+  const a=args(arg),name=(a.shift()||'').trim();
+  if(!name)return '[틀 이름 누락]';if(stack.includes(name))return '[순환 include]';if(stack.length>=12)return '[include 깊이 제한]';
+  const doc=docs[name];if(!doc)return '[문서 없음: '+name+']';
+  const params={};for(const x of a){const i=x.indexOf('=');if(i>0)params[x.slice(0,i).trim()]=x.slice(i+1).trim()}
+  let text=doc.text.replace(/\{\{\{([가-힣A-Za-z0-9_]+)(?:\|([\s\S]*?))?\}\}\}/g,(m,k,v)=>params[k]!==undefined?params[k]:(v||''));
+  text=text.replace(/@([가-힣A-Za-z0-9_]+)@/g,(m,k)=>params[k]??'');
+  return includes(text,[...stack,name]);
+ });
+}
+function style(s){
+ const allowed=new Set(['color','background-color','border','border-top','border-left','border-right','border-bottom','border-radius','padding','padding-top','padding-bottom','padding-left','padding-right','margin','margin-top','margin-bottom','text-align','font-size','font-weight','width','max-width','min-width','display']);
+ return String(s||'').split(';').map(x=>{const i=x.indexOf(':');if(i<1)return '';const k=x.slice(0,i).trim().toLowerCase(),v=x.slice(i+1).trim();if(!allowed.has(k)||!v||/url\s*\(|expression|javascript|@import|position|z-index|behavior/i.test(v))return '';if(k==='text-align'&&!/^(left|right|center|justify)$/.test(v))return '';if(k==='font-size'&&!/^[\d.]+(px|em|rem|%)$/.test(v))return '';if(k==='display'&&!/^(block|inline|inline-block|flex)$/.test(v))return '';return k+':'+v}).filter(Boolean).join(';');
+}
+function inline(source){
  let out='',i=0;
- while(i<s.length){const r=s.slice(i);let m;
-  if((m=r.match(/^\{\{\{([\s\S]*?)\}\}\}/))){const b=m[1],z=b.match(/^(#[\w-]+|#[0-9a-fA-F]{3,8}|[+-][1-5])\s+([\s\S]*)$/);if(z){const css=z[1][0]==='#'?'color:'+z[1]:'font-size:'+Math.max(8,15+Number(z[1])*2)+'px';out+='<span style="'+css+'">'+inline(z[2])+'</span>'}else out+='<code>'+esc(b)+'</code>';i+=m[0].length;continue}
-  if((m=r.match(/^\[\[([^\]]+)\]\]/))){let p=m[1].split('|'),n=p.shift().trim();out+='<a href="#" data-doc="'+esc(n)+'">'+inline(p.join('|')||n)+'</a>';i+=m[0].length;continue}
-  if((m=r.match(/^\[(https?:\/\/[^\s\]]+)(?:\s+([^\]]+))?\]/))){out+='<a href="'+esc(m[1])+'" target="_blank" rel="noopener noreferrer">'+inline(m[2]||m[1])+'</a>';i+=m[0].length;continue}
-  if((m=r.match(/^\[\*([\s\S]*?)\]/))){footnotes.push(m[1].trim());let n=footnotes.length;out+='<sup id="fnref-'+n+'"><a href="#fn-'+n+'">['+n+']</a></sup>';i+=m[0].length;continue}
-  if((m=r.match(/^\[ruby\(([\s\S]*?)\)\]/i))){let a=args(m[1]);out+='<ruby>'+inline(a[0]||'')+'<rt>'+esc(a[1]||'')+'</rt></ruby>';i+=m[0].length;continue}
-  if((m=r.match(/^\[(date|datetime|pagecount|br)\]/i))){let k=m[1].toLowerCase(),d=new Date();out+=k==='br'?'<br>':k==='pagecount'?Object.keys(docs).length:k==='date'?d.toLocaleDateString('ko-KR'):d.toLocaleString('ko-KR');i+=m[0].length;continue}
-  if((m=r.match(/^\[(dday|age)\(([^)]*)\)\]/i))){let k=m[1].toLowerCase(),v=m[2].trim();if(k==='dday'){let d=new Date(v+'T00:00:00'),t=new Date();t.setHours(0,0,0,0);out+=Number.isNaN(+d)?'[잘못된 날짜]':Math.round((d-t)/86400000)}else{let d=new Date(v+'T00:00:00'),t=new Date(),a=t.getFullYear()-d.getFullYear();if(t.getMonth()<d.getMonth()||(t.getMonth()===d.getMonth()&&t.getDate()<d.getDate()))a--;out+=Number.isNaN(+d)?'[잘못된 날짜]':a}i+=m[0].length;continue}
-  if((m=r.match(/^'''([\s\S]+?)'''/))){out+='<strong>'+inline(m[1])+'</strong>';i+=m[0].length;continue}
-  if((m=r.match(/^''([\s\S]+?)''/))){out+='<em>'+inline(m[1])+'</em>';i+=m[0].length;continue}
-  if((m=r.match(/^__([\s\S]+?)__/))){out+='<u>'+inline(m[1])+'</u>';i+=m[0].length;continue}
-  if((m=r.match(/^~~([\s\S]+?)~~/))){out+='<del>'+inline(m[1])+'</del>';i+=m[0].length;continue}
-  if((m=r.match(/^\^\^([\s\S]+?)\^\^/))){out+='<sup>'+inline(m[1])+'</sup>';i+=m[0].length;continue}
-  if((m=r.match(/^,,([\s\S]+?),,/))){out+='<sub>'+inline(m[1])+'</sub>';i+=m[0].length;continue}
-  out+=esc(s[i++]);
- }return out;
+ const read=(open,close)=>{const x=scanDelimited(source,i,open,close);return x};
+ while(i<source.length){
+  const rest=source.slice(i);let m,x;
+  if(rest.startsWith('{{{')){
+   x=read('{{{','}}}');if(x){const b=x.body,z=b.match(/^(#[\w-]+|[+-][1-5])\s+([\s\S]*)$/);
+    if(z){const css=z[1][0]==='#'?'color:'+z[1]:'font-size:'+Math.max(8,15+Number(z[1])*2)+'px';out+='<span style="'+css+'">'+inline(z[2])+'</span>'}
+    else out+='<code>'+esc(b)+'</code>';i=x.end;continue}
+  }
+  if(rest.startsWith('[[')){x=read('[[',']]');if(x){const p=x.body.split('|'),name=p.shift().trim();out+='<a href="#" data-doc="'+esc(name)+'">'+inline(p.join('|')||name)+'</a>';i=x.end;continue}}
+  if((m=rest.match(/^\[(https?:\/\/[^\s\]]+)(?:\s+([^\]]+))?\]/i))){out+='<a href="'+esc(m[1])+'" target="_blank" rel="noopener noreferrer">'+inline(m[2]||m[1])+'</a>';i+=m[0].length;continue}
+  if((m=rest.match(/^\[\*([\s\S]*?)\]/))){footnotes.push(m[1].trim());const n=footnotes.length;out+='<sup id="fnref-'+n+'"><a href="#fn-'+n+'">['+n+']</a></sup>';i+=m[0].length;continue}
+  if((m=rest.match(/^\[ruby\(([\s\S]*?)\)\]/i))){const a=args(m[1]);out+='<ruby>'+inline(a[0]||'')+'<rt>'+esc(a[1]||'')+'</rt></ruby>';i+=m[0].length;continue}
+  if((m=rest.match(/^\[(date|datetime|pagecount|br|목차|각주)\]/i))){const k=m[1].toLowerCase(),d=new Date();out+=k==='br'?'<br>':k==='목차'?'%%TOC%%':k==='각주'?'%%FN%%':k==='pagecount'?Object.keys(docs).length:k==='date'?d.toLocaleDateString('ko-KR'):d.toLocaleString('ko-KR');i+=m[0].length;continue}
+  if((m=rest.match(/^\[(dday|age)\(([^)]*)\)\]/i))){const k=m[1].toLowerCase(),d=new Date(m[2].trim()+'T00:00:00'),now=new Date();now.setHours(0,0,0,0);if(Number.isNaN(+d))out+='[잘못된 날짜]';else if(k==='dday')out+=Math.ceil((d-now)/86400000);else{let a=now.getFullYear()-d.getFullYear();if(now.getMonth()<d.getMonth()||(now.getMonth()===d.getMonth()&&now.getDate()<d.getDate()))a--;out+=a}i+=m[0].length;continue}
+  const formats=[[/^'''([\s\S]+?)'''/,'strong'],[/^''([\s\S]+?)''/,'em'],[/^__([\s\S]+?)__/,'u'],[/^~~([\s\S]+?)~~/,'del'],[/^\^\^([\s\S]+?)\^\^/,'sup'],[/^,,([\s\S]+?),,/,'sub']];
+  let hit=false;for(const [re,tag] of formats){m=rest.match(re);if(m){out+='<'+tag+'>'+inline(m[1])+'</'+tag+'>';i+=m[0].length;hit=true;break}}if(hit)continue;
+  out+=esc(source[i++]);
+ }
+ return out;
 }
 function render(source){
- footnotes=[];headings=[];const lines=includes(source).replace(/\r/g,'').split('\n');let hi=0;
- function takeBlock(start){let depth=1,body=[];for(let j=start+1;j<lines.length;j++){let line=lines[j],o=(line.match(/\{\{\{/g)||[]).length,c=(line.match(/\}\}\}/g)||[]).length;if(depth+o-c<=0){body.push(line.slice(0,Math.max(0,line.lastIndexOf('}}}'))));return {body,end:j}}depth+=o-c;body.push(line)}return {body,end:lines.length-1}}
- function blocks(arr){let out=[],para=[],list=[],table=[];const fp=()=>{if(para.length){out.push('<p>'+para.map(inline).join('<br>')+'</p>');para=[]}},fl=()=>{if(list.length){out.push(list.join(''));list=[]}},ft=()=>{if(table.length){out.push('<table><tbody>'+table.map(row=>'<tr>'+row.map(x=>'<td>'+inline(x)+'</td>').join('')+'</tr>').join('')+'</tbody></table>');table=[]}},flush=()=>{fp();fl();ft()};
-  for(let i=0;i<arr.length;i++){let raw=arr[i],s=raw.trim(),m;
-   if((m=s.match(/^\{\{\{#!(wiki|dark-style)\b(.*)$/i))){flush();let b=takeBlockFrom(arr,i);i=b.end;let sm=m[2].match(/style\s*=\s*"([^"]*)"/i),css=sm?style(sm[1]):'';out.push('<div class="wiki-box '+(m[1].toLowerCase()==='dark-style'?'dark-box':'')+'"'+(css?' style="'+css+'"':'')+'>'+blocks(b.body)+'</div>');continue}
-   if((m=s.match(/^\{\{\{#!folding(?:\s+([\s\S]*))?$/i))){flush();let b=takeBlockFrom(arr,i);i=b.end;out.push('<details class="fold"><summary>'+esc(m[1]||'펼치기')+'</summary><div class="foldbody">'+blocks(b.body)+'</div></details>');continue}
-   if(s==='{{{'){flush();let b=takeBlockFrom(arr,i);i=b.end;out.push('<pre><code>'+esc(b.body.join('\n'))+'</code></pre>');continue}
+ footnotes=[];headings=[];
+ const lines=includes(source).replace(/\r/g,'').split('\n');
+ function blockAt(arr,start){
+  let depth=1,body=[];
+  for(let j=start+1;j<arr.length;j++){
+   const line=arr[j],opens=(line.match(/\{\{\{/g)||[]).length,closes=(line.match(/\}\}\}/g)||[]).length;
+   if(depth+opens-closes<=0){const p=line.lastIndexOf('}}}');if(p>0)body.push(line.slice(0,p));return {body,end:j}}
+   depth+=opens-closes;body.push(line);
+  }return {body,end:arr.length-1};
+ }
+ function renderBlocks(arr,level=0){
+  if(level>16)return '<p>[중첩 깊이 제한]</p>';
+  let out=[],para=[],table=[],listStack=[];
+  const flushPara=()=>{if(para.length){out.push('<p>'+para.map(inline).join('<br>')+'</p>');para=[]}};
+  const flushTable=()=>{if(table.length){out.push('<table><tbody>'+table.map(r=>'<tr>'+r.map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>');table=[]}};
+  const closeLists=()=>{while(listStack.length){out.push('</'+listStack.pop()+'>')}};
+  const flush=()=>{flushPara();flushTable();closeLists()};
+  for(let i=0;i<arr.length;i++){
+   const raw=arr[i],s=raw.trim();let m;
+   if(s.startsWith('{{{#!')){
+    flush();const head=s.match(/^\{\{\{#!(wiki|folding|dark-style)\b([\s\S]*)$/i);
+    if(head){const b=blockAt(arr,i);i=b.end;const kind=head[1].toLowerCase();
+     if(kind==='folding')out.push('<details class="fold"><summary>'+inline(head[2].trim()||'펼치기')+'</summary><div class="foldbody">'+renderBlocks(b.body,level+1)+'</div></details>');
+     else {const sm=head[2].match(/style\s*=\s*["']([^"']*)["']/i),css=sm?style(sm[1]):'';out.push('<div class="wiki-box '+(kind==='dark-style'?'dark-box':'')+'"'+(css?' style="'+esc(css)+'"':'')+'>'+renderBlocks(b.body,level+1)+'</div>')}
+     continue;
+    }
+   }
+   if(s==="{{{"){flush();const b=blockAt(arr,i);i=b.end;out.push('<pre><code>'+esc(b.body.join('\n'))+'</code></pre>');continue}
    if(/^\[목차\]$|^\[tableofcontents\]$/i.test(s)){flush();out.push('%%TOC%%');continue}
    if(/^\[각주\]$|^\[footnote\]$/i.test(s)){flush();out.push('%%FN%%');continue}
-   if(/^\[br\]$/i.test(s)){fp();out.push('<br>');continue}
-   if((m=s.match(/^(={1,6})\s*(.*?)\s*\1$/))){flush();let id='section-'+(++hi);headings.push({level:m[1].length,title:m[2],id});out.push('<h'+m[1].length+' id="'+id+'">'+inline(m[2])+'</h'+m[1].length+'>');continue}
-   if(s.startsWith('||')&&s.endsWith('||')){fp();fl();table.push(s.slice(2,-2).split('||').map(x=>x.trim()));continue}ft();
-   if((m=raw.match(/^(\*+)\s*(.*)$/))){fp();list.push('<div class="wiki-list-item" style="margin-left:'+((m[1].length-1)*18)+'px">• '+inline(m[2])+'</div>');continue}
-   if((m=raw.match(/^(\d+)\.\s+(.*)$/))){fp();list.push('<div class="wiki-list-item">'+m[1]+'. '+inline(m[2])+'</div>');continue}fl();
-   if(s.startsWith('>')){fp();out.push('<blockquote>'+inline(s.replace(/^>+\s?/,''))+'</blockquote>');continue}
-   if(/^----{2,7}$/.test(s)){fp();out.push('<hr>');continue}
-   if(/^##/.test(s)){fp();continue}para.push(raw);
-  }flush();return out.join('\n')
+   if((m=s.match(/^(={1,6})\s*(.*?)\s*\1$/))){flush();const id='section-'+(headings.length+1);headings.push({level:m[1].length,title:m[2],id});out.push('<h'+m[1].length+' id="'+id+'">'+inline(m[2])+'</h'+m[1].length+'>');continue}
+   if(s.startsWith('||')&&s.endsWith('||')){flushPara();closeLists();table.push(s.slice(2,-2).split('||').map(c=>c.trim()));continue}else flushTable();
+   if((m=raw.match(/^(\*+)\s*(.*)$/))||(m=raw.match(/^(\d+)\.\s+(.*)$/))){
+    flushPara();const ordered=/^\d/.test(m[1]),depth=ordered?1:m[1].length,tag=ordered?'ol':'ul';
+    while(listStack.length>depth){out.push('</'+listStack.pop()+'>')}
+    while(listStack.length<depth){const next=tag;out.push('<'+next+'>');listStack.push(next)}
+    if(listStack.length&&listStack[listStack.length-1]!==tag){out.push('</'+listStack.pop()+'>','<'+tag+'>');listStack.push(tag)}
+    out.push('<li>'+inline(m[2])+'</li>');continue;
+   }else closeLists();
+   if(s.startsWith('>')){flushPara();out.push('<blockquote>'+inline(s.replace(/^>+\s?/,''))+'</blockquote>');continue}
+   if(/^----{2,7}$/.test(s)){flushPara();out.push('<hr>');continue}
+   if(!s){flushPara();continue}
+   para.push(raw);
+  }
+  flush();return out.join('\n');
  }
- function takeBlockFrom(arr,start){let depth=1,body=[];for(let j=start+1;j<arr.length;j++){let line=arr[j],o=(line.match(/\{\{\{/g)||[]).length,c=(line.match(/\}\}\}/g)||[]).length;if(depth+o-c<=0){body.push(line.slice(0,Math.max(0,line.lastIndexOf('}}}'))));return {body,end:j}}depth+=o-c;body.push(line)}return {body,end:arr.length-1}}
- let html=blocks(lines),toc='<nav class="toc"><div class="toc-title">목차</div><ol>'+headings.map(h=>'<li style="margin-left:'+((h.level-1)*12)+'px"><a href="#'+h.id+'">'+inline(h.title)+'</a></li>').join('')+'</ol></nav>',fn='<div class="footnotes"><b>각주</b><ol>'+footnotes.map((f,i)=>'<li id="fn-'+(i+1)+'">'+inline(f)+' <a href="#fnref-'+(i+1)+'">↩</a></li>').join('')+'</ol></div>';
- html=html.replace(/%%TOC%%/g,toc).replace(/%%FN%%/g,fn);if(footnotes.length&&!html.includes('class="footnotes"'))html+=fn;return html;
+ let html=renderBlocks(lines),toc='<nav class="toc"><div class="toc-title">목차</div><ol>'+headings.map(h=>'<li style="margin-left:'+((h.level-1)*12)+'px"><a href="#'+h.id+'">'+inline(h.title)+'</a></li>').join('')+'</ol></nav>';
+ const fn=()=>'<div class="footnotes"><b>각주</b><ol>'+footnotes.map((f,i)=>'<li id="fn-'+(i+1)+'">'+inline(f)+' <a href="#fnref-'+(i+1)+'">↩</a></li>').join('')+'</ol></div>';
+ html=html.replace(/%%TOC%%/g,toc).replace(/%%FN%%/g,fn());if(footnotes.length&&!html.includes('class="footnotes"'))html+=fn();
+ return html;
 }
 function updateList(){let q=$('search').value.toLocaleLowerCase(),a=Object.keys(docs).filter(n=>n.toLocaleLowerCase().includes(q)).sort((x,y)=>x.localeCompare(y,'ko'));if(reverse)a.reverse();$('doclist').innerHTML=a.map(n=>'<button class="docitem '+(n===current?'active':'')+'" data-doc="'+esc(n)+'">'+esc(n)+'</button>').join('')||'<p>문서가 없습니다.</p>'}
 function show(n){if(!docs[n])return;current=n;editing=false;dirty=false;$('pageTitle').textContent=n;$('crumbName').textContent=n;$('view').innerHTML=render(docs[n].text);$('view').hidden=false;$('editor').style.display='none';$('pageActions').hidden=false;$('history').hidden=true;updateList();status('문서를 열었습니다.')}
