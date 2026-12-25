@@ -30,6 +30,7 @@ body{font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;letter-spacin
 <main class="content"><div class="crumb">The Seed Engine / <span id="crumbName">대문</span></div><h1 class="pagetitle" id="pageTitle">The Seed Engine</h1><div class="pageactions" id="pageActions"><button id="editBtn" class="primary">편집</button><button id="deleteBtn" class="danger">삭제</button><button id="historyBtn">역사</button><button id="talkBtn">토론</button><button id="moveBtn">이동</button><button id="uploadBtn">파일 올리기</button><input id="uploadFile" type="file" hidden></div><article id="view" class="wiki"></article>
 <section class="editor" id="editor"><input id="title" placeholder="문서 제목"><input id="summary" placeholder="편집 요약 (선택 사항)" style="margin-top:8px"><div class="editbar" id="editbar"><button data-insert="'''굵게'''">굵게</button><button data-insert="''기울임''">기울임</button><button data-insert="__밑줄__">밑줄</button><button data-insert="~~취소선~~">취소선</button><button data-insert="== 문단 제목 ==">문단</button><button data-insert="[[문서명|표시명]]">링크</button><button data-insert="[* 각주 내용]">각주</button><button data-insert="[include(틀:이름)]">틀</button><button data-insert="|| 셀 1 || 셀 2 ||">표</button><button data-insert="{{{#!wiki style=&quot;text-align:center&quot;\n내용\n}}}">박스</button><button data-insert="{{{#!folding 펼치기\n접힌 내용\n}}}">접기</button><button data-insert="{{{#!wiki style=&quot;border:1px solid #f39800;padding:12px;border-radius:6px;&quot;\n내용\n}}}">위키 박스</button><button data-insert="{{{#!dark-style\n내용\n}}}">어두운 박스</button><button data-insert="{{{#!syntax js\nconsole.log(&quot;Hello&quot;);\n}}}">코드</button><button data-insert="{{{#ff0000|bg=#fff0f0|size=18px 강조 문구}}}">스타일</button><button data-insert="[ruby(한자,かんじ)]">루비</button><button data-insert="[date]">날짜</button><button data-insert="[dday(2027-01-01)]">D-day</button><button data-insert="[목차]">목차</button><button data-insert="----">수평선</button><button data-insert=&quot;&gt; 인용문&quot;>인용</button></div><textarea id="source" spellcheck="false" placeholder="알파위키식 나무마크 문법으로 작성하세요."></textarea><div class="pageactions"><button class="primary" id="saveBtn">저장</button><button id="cancelBtn">취소</button><button id="previewBtn">미리보기</button></div><div class="status" id="autosave"></div></section><div class="status" id="status" role="status" aria-live="polite"></div><section class="history" id="history" hidden><b>수정 기록</b><div id="historyList"></div></section></main></div>
 <footer class="footer">The Seed Engine · Alpha-style markup practice engine · 로컬 자동 암호화 저장</footer>
+<script src="namumark.js"></script>
 <script>
 (()=>{'use strict';
 const DB='seed-engine-vault',STORE='vault',DATA='documents',KEYID='crypto-key',LEGACY=['seed-engine-v20','seed-engine-v14'], $=id=>document.getElementById(id);
@@ -104,57 +105,10 @@ function inline(source){
  return out;
 }
 function render(source){
- footnotes=[];headings=[];
- const lines=includes(source).replace(/\r/g,'').split('\n');
- function blockAt(arr,start){
-  let depth=1,body=[];
-  for(let j=start+1;j<arr.length;j++){
-   const line=arr[j],opens=(line.match(/\{\{\{/g)||[]).length,closes=(line.match(/\}\}\}/g)||[]).length;
-   if(depth+opens-closes<=0){const p=line.lastIndexOf('}}}');if(p>0)body.push(line.slice(0,p));return {body,end:j}}
-   depth+=opens-closes;body.push(line);
-  }return {body,end:arr.length-1};
- }
- function renderBlocks(arr,level=0){
-  if(level>16)return '<p>[중첩 깊이 제한]</p>';
-  let out=[],para=[],table=[],listStack=[];
-  const flushPara=()=>{if(para.length){out.push('<p>'+para.map(inline).join('<br>')+'</p>');para=[]}};
-  const flushTable=()=>{if(table.length){out.push('<table><tbody>'+table.map(r=>'<tr>'+r.map(c=>'<td>'+inline(c)+'</td>').join('')+'</tr>').join('')+'</tbody></table>');table=[]}};
-  const closeLists=()=>{while(listStack.length){out.push('</'+listStack.pop()+'>')}};
-  const flush=()=>{flushPara();flushTable();closeLists()};
-  for(let i=0;i<arr.length;i++){
-   const raw=arr[i],s=raw.trim();let m;
-   if(s.startsWith('{{{#!')){
-    flush();const head=s.match(/^\{\{\{#!(wiki|folding|dark-style|syntax)\b([\s\S]*)$/i);
-    if(head){const b=blockAt(arr,i);i=b.end;const kind=head[1].toLowerCase();
-     if(kind==='folding')out.push('<details class="fold"><summary>'+inline(head[2].trim()||'펼치기')+'</summary><div class="foldbody">'+renderBlocks(b.body,level+1)+'</div></details>');
-     else if(kind==='syntax'){const lang=esc((head[2].trim().split(/\s+/)[0]||'text').toLowerCase());out.push('<div class="syntax-label">'+lang+'</div><pre class="syntax"><code>'+esc(b.body.join('\n'))+'</code></pre>')}
-     else {const sm=head[2].match(/style\s*=\s*["']([^"']*)["']/i),dm=head[2].match(/dark-style\s*=\s*["']([^"']*)["']/i),css=sm?style(sm[1]):'',dark=dm?style(dm[1]):'';out.push('<div class="wiki-box '+(kind==='dark-style'?'dark-box':'')+'"'+(css?' style="'+esc(css)+'" data-base-style="'+esc(css)+'"':'')+(dark?' data-dark-style="'+esc(dark)+'"':'')+'>'+renderBlocks(b.body,level+1)+'</div>')}
-     continue;
-    }
-   }
-   if(s==="{{{"){flush();const b=blockAt(arr,i);i=b.end;out.push('<pre><code>'+esc(b.body.join('\n'))+'</code></pre>');continue}
-   if(/^\[목차\]$|^\[tableofcontents\]$/i.test(s)){flush();out.push('%%TOC%%');continue}
-   if(/^\[각주\]$|^\[footnote\]$/i.test(s)){flush();out.push('%%FN%%');continue}
-   if((m=s.match(/^(={1,6})\s*(.*?)\s*\1$/))){flush();const id='section-'+(headings.length+1);headings.push({level:m[1].length,title:m[2],id});out.push('<h'+m[1].length+' id="'+id+'">'+inline(m[2])+'</h'+m[1].length+'>');continue}
-   if(s.startsWith('||')&&s.endsWith('||')){flushPara();closeLists();table.push(s.slice(2,-2).split('||').map(c=>c.trim()));continue}else flushTable();
-   if((m=raw.match(/^(\*+)\s*(.*)$/))||(m=raw.match(/^(\d+)\.\s+(.*)$/))){
-    flushPara();const ordered=/^\d/.test(m[1]),depth=ordered?1:m[1].length,tag=ordered?'ol':'ul';
-    while(listStack.length>depth){out.push('</'+listStack.pop()+'>')}
-    while(listStack.length<depth){const next=tag;out.push('<'+next+'>');listStack.push(next)}
-    if(listStack.length&&listStack[listStack.length-1]!==tag){out.push('</'+listStack.pop()+'>','<'+tag+'>');listStack.push(tag)}
-    out.push('<li>'+inline(m[2])+'</li>');continue;
-   }else closeLists();
-   if(s.startsWith('>')){flushPara();out.push('<blockquote>'+inline(s.replace(/^>+\s?/,''))+'</blockquote>');continue}
-   if(/^----{2,7}$/.test(s)){flushPara();out.push('<hr>');continue}
-   if(!s){flushPara();continue}
-   para.push(raw);
-  }
-  flush();return out.join('\n');
- }
- let html=renderBlocks(lines),toc='<nav class="toc"><div class="toc-title">목차</div><ol>'+headings.map(h=>'<li style="margin-left:'+((h.level-1)*12)+'px"><a href="#'+h.id+'">'+inline(h.title)+'</a></li>').join('')+'</ol></nav>';
- const fn=()=>'<div class="footnotes"><b>각주</b><ol>'+footnotes.map((f,i)=>'<li id="fn-'+(i+1)+'">'+inline(f)+' <a href="#fnref-'+(i+1)+'">↩</a></li>').join('')+'</ol></div>';
- html=html.replace(/%%TOC%%/g,toc).replace(/%%FN%%/g,fn());if(footnotes.length&&!html.includes('class="footnotes"'))html+=fn();
- return html;
+ const result=window.SeedNamumark.render(source,{docs,style,escape:esc});
+ footnotes=result.footnotes;
+ headings=result.headings;
+ return result.html;
 }
 function nsOf(n){const i=n.indexOf(':');return i<0?'일반':n.slice(0,i)}
 function updateList(){let q=$('search').value.toLocaleLowerCase(),ns=$('namespaceFilter').value,a=Object.keys(docs).filter(n=>(!ns||(ns==='일반'?nsOf(n)==='일반':nsOf(n)===ns))&&n.toLocaleLowerCase().includes(q)).sort((x,y)=>x.localeCompare(y,'ko'));if(reverse)a.reverse();$('doclist').innerHTML=a.map(n=>'<button class="docitem '+(n===current?'active':'')+'" data-doc="'+esc(n)+'">'+esc(n)+'</button>').join('')||'<p>문서가 없습니다.</p>'}
