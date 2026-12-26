@@ -7,9 +7,6 @@ binding = "DB"
 database_name = "chris-seed"
 database_id = "22de76d8-a54e-4ff1-9648-10a5d61d92fb"
 
-[[r2_buckets]]
-binding = "FILES"
-bucket_name = "chris-seed-files"
 
 [vars]
 APP_NAME = "Chris_seed"
