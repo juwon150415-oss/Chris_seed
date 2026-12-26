@@ -1,0 +1,16 @@
+name = "chris-seed-api"
+main = "src/index.js"
+compatibility_date = "2026-12-26"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chris-seed"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "chris-seed-files"
+
+[vars]
+APP_NAME = "Chris_seed"
+SESSION_DAYS = "7"
