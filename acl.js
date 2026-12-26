@@ -38,7 +38,7 @@ function setRules(s,actor,doc,action,rules,namespace=false){s=normalize(s);if(!h
  log(s,actor,doc,'acl',action+': '+JSON.stringify(clean));return s;
 }
 function group(s,actor,name,operation,data){s=normalize(s);if(!has(s,actor,'aclgroup'))throw Error('aclgroup 권한이 필요합니다.');
- if(operation==='delete')delete s.groups[name];else if(operation==='save'){s.groups[name]={members:[...new Set(data.members||[])],permissions:[...new Set((data.permissions||[]).filter(p=>PERMISSIONS.includes(p))) ]}}
+ if(operation==='delete')delete s.groups[name];else if(operation==='save'){const requested=[...new Set((data.permissions||[]).filter(p=>PERMISSIONS.includes(p)))];if(requested.length&&!has(s,actor,'grant'))throw Error('그룹 권한 부여에는 grant 권한이 필요합니다.');if(requested.some(p=>p==='developer'&&!has(s,actor,'developer')))throw Error('developer 그룹 권한은 developer만 설정할 수 있습니다.');if(requested.some(p=>!has(s,actor,'developer')&&!has(s,actor,'admin')&&!roles(s,actor).has(p)))throw Error('자신이 보유한 권한만 그룹에 부여할 수 있습니다.');s.groups[name]={members:[...new Set(data.members||[])],permissions:requested}}
  log(s,actor,name,'aclgroup',operation);return s;
 }
 window.SeedACL={PERMISSIONS,ACTIONS,fresh,normalize,roles,has,can,grant,setRules,group};
