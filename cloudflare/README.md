@@ -7,18 +7,21 @@
 - D1: 사용자, 세션, 문서, 문서 역사, ACL 규칙/그룹, 토론
 - GitHub Contents API: 공개 첨부파일 저장 (`Chris_seed-files`)
 
-## 배포 준비
-1. Cloudflare 계정에서 Workers & Pages와 D1을 엽니다.
-2. D1 데이터베이스 이름을 `chris-seed`로 생성합니다.
-3. 생성된 database ID를 `wrangler.toml`의 `database_id`에 입력합니다.
-4. 터미널에서 이 폴더로 이동해 `npm install`을 실행합니다.
-5. `npm run db:init`으로 스키마를 적용합니다.
-6. `npx wrangler secret put ADMIN_SETUP_TOKEN`으로 충분히 긴 일회용 초기 설정 토큰을 등록합니다.
-7. `npx wrangler secret put GITHUB_TOKEN`으로 `Chris_seed-files` 저장소에 대한 Contents 읽기/쓰기 권한만 가진 Fine-grained PAT를 등록합니다. 토큰은 절대 프런트엔드 코드나 GitHub 저장소에 넣지 마세요.
-8. `npm run deploy`로 Worker를 배포합니다.
-9. `POST /api/setup/admin`에 `{\"setupToken\":\"초기설정토큰\",\"password\":\"12자이상비밀번호\"}`를 보내 최초 관리자 계정을 생성합니다. 계정 생성 뒤에는 초기 설정 요청이 거부됩니다.
-10. 위키의 파일 올리기 버튼을 누르고 Worker 주소를 입력한 뒤 서버 계정으로 로그인하면 업로드할 수 있습니다.
+## 배포 준비 (GitHub Actions 방식, 휴대폰에서도 설정 가능)
 
+1. Cloudflare 대시보드에서 계정 ID를 확인합니다.
+2. Cloudflare API Token을 만듭니다. 권한은 해당 계정의 **Workers Scripts: Edit**, **D1: Edit**만 부여하고, 계정 범위도 본인 계정으로 제한합니다.
+3. GitHub 저장소 `Chris_seed`의 **Settings → Secrets and variables → Actions → New repository secret**에서 아래 4개 Secret을 등록합니다.
+   - `CLOUDFLARE_API_TOKEN`: 2번에서 만든 Cloudflare API Token
+   - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare 계정 ID
+   - `FILES_GH_TOKEN`: `Chris_seed-files` 저장소 하나에만 Contents 읽기/쓰기 권한을 부여한 Fine-grained GitHub token
+   - `ADMIN_SETUP_TOKEN`: 길고 임의적인 일회용 초기 설정 문자열 (비밀번호와 다르게 설정)
+4. GitHub 저장소의 **Actions → Deploy Chris_seed Cloudflare Worker → Run workflow**를 실행합니다.
+5. 실행이 성공하면 Worker 주소는 보통 `https://chris-seed-api.<계정별-subdomain>.workers.dev` 형태입니다. Cloudflare Workers 대시보드에서 실제 주소를 확인합니다.
+6. 최초 관리자 계정은 Worker의 `POST /api/setup/admin`에 `{"setupToken":"초기 설정 문자열","password":"12자 이상 관리자 비밀번호"}` JSON을 보내 생성합니다. 사용자명은 `관리자`입니다. 성공하면 GitHub의 `ADMIN_SETUP_TOKEN` Secret을 삭제하거나 교체하고, 다음 배포 시에도 초기 설정 API가 다시 열리지 않도록 합니다.
+7. 위키의 파일 올리기 버튼을 누르고 Worker 주소를 입력한 뒤 서버 계정으로 로그인합니다.
+
+**보안:** 어떤 토큰도 채팅에 보내지 마세요. GitHub 공개 저장소 파일은 누구나 볼 수 있습니다. 초기 관리자 비밀번호는 안전한 곳에 보관하세요.
 ## API 초안
 - `GET /api/health`
 - `POST /api/setup/admin` (최초 관리자 1회 생성)
