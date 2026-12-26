@@ -33,7 +33,7 @@ function grant(s,actor,target,permission,enabled){s=normalize(s);if(!target||tar
 function setRules(s,actor,doc,action,rules,namespace=false){s=normalize(s);if(!has(s,actor,'nsacl')&&!has(s,actor,'admin')&&!has(s,actor,'developer'))throw Error('nsacl 권한이 필요합니다.');
  if(!ACTIONS.includes(action))throw Error('지원하지 않는 ACL 작업입니다.');
  let clean=rules.map(r=>({subject:String(r.subject),effect:r.effect==='deny'?'deny':'allow'}));
- if(clean.some(r=>!['any','member'].includes(r.subject)&&!r.subject.startsWith('user:')&&!r.subject.startsWith('group:')&&!r.subject.startsWith('perm:')))throw Error('지원하지 않는 ACL 조건입니다.');
+ if(clean.some(r=>!['any','member','contributor','member_signup_15days_ago','mobile_verified_member','auto_verified_member'].includes(r.subject)&&!r.subject.startsWith('user:')&&!r.subject.startsWith('group:')&&!r.subject.startsWith('perm:')))throw Error('지원하지 않는 ACL 조건입니다.');
  if(namespace){s.nsRules[doc]=s.nsRules[doc]||{};s.nsRules[doc][action]=clean}else{s.docRules[doc]=s.docRules[doc]||{};s.docRules[doc][action]=clean}
  log(s,actor,doc,'acl',action+': '+JSON.stringify(clean));return s;
 }
