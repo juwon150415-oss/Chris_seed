@@ -58,6 +58,20 @@ async function route(request, env) {
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
   if (path === "/api/health" && request.method === "GET") return json({ ok: true, service: "Chris_seed API" });
 
+  if (path === "/api/setup/admin" && request.method === "POST") {
+    if (!env.ADMIN_SETUP_TOKEN) return fail("관리자 초기 설정 토큰이 서버에 설정되지 않았습니다.", 503);
+    const data = await body(request);
+    if (!data || data.setupToken !== env.ADMIN_SETUP_TOKEN) return fail("초기 설정 토큰이 올바르지 않습니다.", 403);
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
+    if (count.n !== 0) return fail("이미 계정이 생성되어 초기 설정을 사용할 수 없습니다.", 409);
+    if (typeof data.password !== "string" || data.password.length < 12) return fail("관리자 비밀번호는 12자 이상이어야 합니다.");
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    const hash = await passwordHash(data.password, salt);
+    await env.DB.prepare("INSERT INTO users(id,username,password_salt,password_hash,role) VALUES(?,?,?,?, 'admin')")
+      .bind(id(), "관리자", salt, hash).run();
+    return json({ ok: true, message: "관리자 계정이 생성되었습니다. 초기 설정 토큰은 폐기하세요." }, 201);
+  }
+
   if (path === "/api/auth/register" && request.method === "POST") {
     const data = await body(request);
     if (!data || !/^[가-힣A-Za-z0-9._-]{2,20}$/.test(data.username || "") || typeof data.password !== "string" || data.password.length < 8)
