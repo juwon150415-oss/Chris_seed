@@ -151,6 +151,45 @@ async function route(request, env) {
     ]);
     return json({ ok: true, id: did }, 201);
   }
+  if (path === "/api/files" && request.method === "POST") {
+    if (!env.GITHUB_TOKEN || !env.FILES_REPO_OWNER || !env.FILES_REPO_NAME) return fail("파일 저장소 서버 설정이 완료되지 않았습니다.", 503);
+    const form = await request.formData();
+    const file = form.get("file");
+    const documentTitle = String(form.get("documentTitle") || "파일:").slice(0, 200);
+    if (!(file instanceof File)) return fail("업로드할 파일을 선택해 주세요.");
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) return fail("파일 크기는 1바이트~5MB로 제한됩니다.");
+    if (!(await allowed(env, user, documentTitle, "upload"))) return fail("이 문서에 파일을 올릴 권한이 없습니다.", 403);
+    const mime = (file.type || "application/octet-stream").toLowerCase();
+    const allowedTypes = new Set(["image/png","image/jpeg","image/gif","image/webp","image/avif","application/pdf","text/plain","text/csv"]);
+    if (!allowedTypes.has(mime)) return fail("PNG/JPEG/GIF/WebP/AVIF/PDF/TXT/CSV 파일만 업로드할 수 있습니다.", 415);
+    const folder = mime.startsWith("image/") ? "images" : mime === "application/pdf" || mime.startsWith("text/") ? "documents" : "attachments";
+    const original = file.name.normalize("NFKC").replace(/[^\\p{L}\\p{N}._-]+/gu, "_").replace(/^\\.+/, "").slice(-90) || "upload";
+    const ext = (original.match(/\\.[A-Za-z0-9]{1,10}$/) || [""])[0].toLowerCase();
+    const objectName = crypto.randomUUID() + ext;
+    const filePath = "uploads/" + folder + "/" + objectName;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const content = btoa(binary);
+    const apiUrl = "https://api.github.com/repos/" + encodeURIComponent(env.FILES_REPO_OWNER) + "/" + encodeURIComponent(env.FILES_REPO_NAME) + "/contents/" + filePath.split("/").map(encodeURIComponent).join("/");
+    const gh = await fetch(apiUrl, {
+      method: "PUT",
+      headers: {
+        "Authorization": "Bearer " + env.GITHUB_TOKEN,
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "Content-Type": "application/json",
+        "User-Agent": "Chris-seed-file-uploader"
+      },
+      body: JSON.stringify({ message: "Upload wiki attachment: " + objectName, content })
+    });
+    const result = await gh.json().catch(() => ({}));
+    if (!gh.ok) return fail("GitHub 파일 저장 실패 (" + gh.status + "): " + String(result.message || "저장소 설정을 확인해 주세요.").slice(0, 180), 502);
+    const downloadUrl = result.content && result.content.download_url;
+    if (!downloadUrl) return fail("파일은 저장됐지만 다운로드 주소를 받지 못했습니다.", 502);
+    return json({ ok: true, file: { name: file.name, path: filePath, size: file.size, type: mime, url: downloadUrl, htmlUrl: result.content.html_url, sha: result.content.sha } }, 201);
+  }
+
   const discussionMatch = path.match(/^\/api\/discussions\/([^/]+)\/posts$/);
   if (discussionMatch && request.method === "GET") {
     const posts = await env.DB.prepare("SELECT p.id,p.content,p.created_at,u.username AS author FROM discussion_posts p JOIN users u ON u.id=p.author_id WHERE p.discussion_id=? ORDER BY p.id")
