@@ -1,0 +1,164 @@
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
+});
+const fail = (message, status = 400) => json({ error: message }, status);
+const id = () => crypto.randomUUID();
+const enc = new TextEncoder();
+const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+const unb64 = (value) => Uint8Array.from(atob(value), c => c.charCodeAt(0));
+const sha256 = async (value) => b64(await crypto.subtle.digest("SHA-256", enc.encode(value)));
+async function passwordHash(password, salt) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  return b64(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: unb64(salt), iterations: 210000, hash: "SHA-256" }, key, 256));
+}
+function cors(request, response) {
+  const origin = request.headers.get("Origin");
+  const headers = new Headers(response.headers);
+  if (origin) {
+    headers.set("Access-Control-Allow-Origin", origin);
+    headers.set("Vary", "Origin");
+    headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
+    headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  }
+  return new Response(response.body, { status: response.status, headers });
+}
+async function body(request) {
+  try { return await request.json(); } catch { return null; }
+}
+async function auth(request, env) {
+  const raw = (request.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+  if (!raw) return null;
+  return env.DB.prepare(`SELECT users.id, users.username, users.role FROM sessions
+    JOIN users ON users.id=sessions.user_id
+    WHERE sessions.token_hash=? AND sessions.expires_at > datetime('now') AND users.disabled=0`)
+    .bind(await sha256(raw)).first();
+}
+async function requireUser(request, env) {
+  return await auth(request, env);
+}
+async function allowed(env, user, title, action) {
+  if (user.role === "admin" || user.role === "developer") return true;
+  const rows = await env.DB.prepare(`SELECT subject_type,subject_value,effect FROM acl_rules
+    WHERE scope='document' AND target IN (?, '*') AND action=?
+    ORDER BY CASE WHEN target=? THEN 0 ELSE 1 END, priority ASC, id ASC`)
+    .bind(title, action, title).all();
+  for (const rule of rows.results || []) {
+    let match = rule.subject_type === "any";
+    if (rule.subject_type === "user") match = rule.subject_value.toLowerCase() === user.username.toLowerCase();
+    if (rule.subject_type === "group") {
+      const group = await env.DB.prepare("SELECT members_json FROM acl_groups WHERE name=?").bind(rule.subject_value).first();
+      if (group) { try { match = JSON.parse(group.members_json).includes(user.username); } catch {} }
+    }
+    if (match) return rule.effect === "allow";
+  }
+  return true;
+}
+async function route(request, env) {
+  const url = new URL(request.url), path = url.pathname.replace(/\/+$/, "") || "/";
+  if (request.method === "OPTIONS") return new Response(null, { status: 204 });
+  if (path === "/api/health" && request.method === "GET") return json({ ok: true, service: "Chris_seed API" });
+
+  if (path === "/api/auth/register" && request.method === "POST") {
+    const data = await body(request);
+    if (!data || !/^[가-힣A-Za-z0-9._-]{2,20}$/.test(data.username || "") || typeof data.password !== "string" || data.password.length < 8)
+      return fail("아이디 형식 또는 비밀번호(8자 이상)를 확인해 주세요.");
+    if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first()).n >= 1 && data.username.toLowerCase() === "관리자")
+      return fail("관리자 계정은 별도 초기 설정으로 생성해야 합니다.", 403);
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16))), hash = await passwordHash(data.password, salt);
+    try {
+      await env.DB.prepare("INSERT INTO users(id,username,password_salt,password_hash) VALUES(?,?,?,?)")
+        .bind(id(), data.username, salt, hash).run();
+    } catch { return fail("이미 사용 중인 아이디입니다.", 409); }
+    return json({ ok: true }, 201);
+  }
+
+  if (path === "/api/auth/login" && request.method === "POST") {
+    const data = await body(request);
+    if (!data) return fail("잘못된 요청입니다.");
+    const user = await env.DB.prepare("SELECT * FROM users WHERE username=? COLLATE NOCASE AND disabled=0").bind(data.username || "").first();
+    if (!user || await passwordHash(data.password || "", user.password_salt) !== user.password_hash) return fail("아이디 또는 비밀번호가 올바르지 않습니다.", 401);
+    const token = b64(crypto.getRandomValues(new Uint8Array(32)));
+    const days = Math.max(1, Math.min(30, Number(env.SESSION_DAYS || 7)));
+    await env.DB.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,datetime('now',?))")
+      .bind(await sha256(token), user.id, `+${days} days`).run();
+    return json({ token, user: { id: user.id, username: user.username, role: user.role } });
+  }
+
+  if (path === "/api/auth/me" && request.method === "GET") {
+    const user = await requireUser(request, env);
+    return user ? json({ user }) : fail("로그인이 필요합니다.", 401);
+  }
+
+  const user = await requireUser(request, env);
+  if (!user) return fail("로그인이 필요합니다.", 401);
+
+  if (path === "/api/documents" && request.method === "GET") {
+    const q = (url.searchParams.get("q") || "").slice(0, 100);
+    const rows = await env.DB.prepare("SELECT title,namespace,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 100")
+      .bind(`%${q}%`).all();
+    return json({ documents: rows.results || [] });
+  }
+  if (path.startsWith("/api/documents/")) {
+    const title = decodeURIComponent(path.slice("/api/documents/".length)).slice(0, 200);
+    if (!title) return fail("문서명이 필요합니다.");
+    if (request.method === "GET") {
+      if (!(await allowed(env, user, title, "read"))) return fail("문서를 읽을 권한이 없습니다.", 403);
+      const doc = await env.DB.prepare("SELECT title,namespace,content,created_by,updated_by,created_at,updated_at,revision FROM documents WHERE title=?").bind(title).first();
+      return doc ? json({ document: doc }) : fail("문서를 찾을 수 없습니다.", 404);
+    }
+    if (request.method === "PUT") {
+      if (!(await allowed(env, user, title, "edit"))) return fail("문서를 편집할 권한이 없습니다.", 403);
+      const data = await body(request);
+      if (!data || typeof data.content !== "string" || data.content.length > 500000) return fail("문서 내용이 없거나 너무 깁니다.");
+      const old = await env.DB.prepare("SELECT revision,created_by FROM documents WHERE title=?").bind(title).first();
+      const revision = (old?.revision || 0) + 1;
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO documents(title,namespace,content,created_by,updated_by,revision)
+          VALUES(?,?,?,?,?,?) ON CONFLICT(title) DO UPDATE SET content=excluded.content,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP,revision=excluded.revision`)
+          .bind(title, title.includes(":") ? title.split(":")[0] : "", data.content, old?.created_by || user.id, user.id, revision),
+        env.DB.prepare("INSERT INTO revisions(title,revision,content,summary,editor_id) VALUES(?,?,?,?,?)")
+          .bind(title, revision, data.content, String(data.summary || "").slice(0, 200), user.id)
+      ]);
+      return json({ ok: true, revision });
+    }
+  }
+
+  if (path === "/api/discussions" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT d.*,u.username AS author FROM discussions d JOIN users u ON u.id=d.created_by ORDER BY d.updated_at DESC LIMIT 100").all();
+    return json({ discussions: rows.results || [] });
+  }
+  if (path === "/api/discussions" && request.method === "POST") {
+    const data = await body(request);
+    if (!data || !String(data.title || "").trim() || !String(data.content || "").trim()) return fail("토론 제목과 첫 글을 입력해 주세요.");
+    const did = id();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO discussions(id,title,document_title,created_by) VALUES(?,?,?,?)").bind(did, String(data.title).slice(0,160), data.documentTitle || null, user.id),
+      env.DB.prepare("INSERT INTO discussion_posts(discussion_id,author_id,content) VALUES(?,?,?)").bind(did, user.id, String(data.content).slice(0,20000))
+    ]);
+    return json({ ok: true, id: did }, 201);
+  }
+  const discussionMatch = path.match(/^\/api\/discussions\/([^/]+)\/posts$/);
+  if (discussionMatch && request.method === "GET") {
+    const posts = await env.DB.prepare("SELECT p.id,p.content,p.created_at,u.username AS author FROM discussion_posts p JOIN users u ON u.id=p.author_id WHERE p.discussion_id=? ORDER BY p.id")
+      .bind(discussionMatch[1]).all();
+    return json({ posts: posts.results || [] });
+  }
+  if (discussionMatch && request.method === "POST") {
+    const data = await body(request);
+    if (!data || !String(data.content || "").trim()) return fail("내용을 입력해 주세요.");
+    const exists = await env.DB.prepare("SELECT id FROM discussions WHERE id=? AND status='open'").bind(discussionMatch[1]).first();
+    if (!exists) return fail("열린 토론을 찾을 수 없습니다.", 404);
+    await env.DB.prepare("INSERT INTO discussion_posts(discussion_id,author_id,content) VALUES(?,?,?)")
+      .bind(discussionMatch[1], user.id, String(data.content).slice(0,20000)).run();
+    await env.DB.prepare("UPDATE discussions SET updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(discussionMatch[1]).run();
+    return json({ ok: true }, 201);
+  }
+  return fail("요청한 API를 찾을 수 없습니다.", 404);
+}
+
+export default {
+  async fetch(request, env) {
+    try { return cors(request, await route(request, env)); }
+    catch (error) { return cors(request, fail("서버 내부 오류가 발생했습니다.", 500)); }
+  }
+};
