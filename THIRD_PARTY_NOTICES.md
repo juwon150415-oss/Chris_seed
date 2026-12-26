@@ -9,8 +9,11 @@
 
 Copyright (c) Tabler contributors. The Tabler project is distributed under the MIT License.
 
-## Namumark parser candidate (not yet integrated)
+## Namumark C parser and WebAssembly runtime
 
-- Project: https://github.com/ShapeLayer/namumark
-- License: MIT, with additional attribution terms for portions derived from cmark.
-- Status: Evaluated as a parser replacement candidate; the existing parser remains active until a browser/WASM adapter is implemented and tested.
+- Parser source: https://github.com/ShapeLayer/namumark
+- Browser WASM builder and TypeScript loader: https://github.com/openNAMU/namumark-editor-ast-experimental
+- License: MIT (including the upstream parser's additional cmark-derived notices).
+- Usage: The GitHub Actions workflow builds the upstream parser into `assets/namumark/namumark.mjs` and `assets/namumark/namumark.wasm`. `namumark-wasm-adapter.js` loads the generated runtime. The existing JavaScript parser remains a compatibility fallback for include and app-specific macros.
+
+Retain the upstream copyright and license notices when redistributing the parser or generated artifacts. See the upstream repositories' LICENSE files for the complete terms.
