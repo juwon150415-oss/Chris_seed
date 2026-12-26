@@ -14,3 +14,5 @@ bucket_name = "chris-seed-files"
 [vars]
 APP_NAME = "Chris_seed"
 SESSION_DAYS = "7"
+FILES_REPO_OWNER = "juwon150415-oss"
+FILES_REPO_NAME = "Chris_seed-files"
