@@ -12,12 +12,12 @@ const fresh=()=>({version:1,owner:null,users:{},groups:{},docRules:{},nsRules:{}
 function normalize(s){s=s&&typeof s==='object'?s:fresh();s.version=1;s.users=s.users||{};s.groups=s.groups||{};s.docRules=s.docRules||{};s.nsRules=s.nsRules||{};s.logs=Array.isArray(s.logs)?s.logs:[];return s}
 function roles(s,u){return new Set((s.users[u]?.permissions||[]).concat(Object.entries(s.groups).filter(([g,v])=>(v.members||[]).includes(u)).flatMap(([g,v])=>v.permissions||[])))}
 function has(s,u,p){let r=roles(s,u);return r.has('developer')||r.has('admin')||r.has(p)}
-function subjectMatches(subject,u,s){if(subject==='any')return true;if(subject==='member')return !!u;if(subject==='user:'+u)return true;if(subject.startsWith('group:'))return (s.groups[subject.slice(6)]?.members||[]).includes(u);if(subject.startsWith('perm:'))return has(s,u,subject.slice(5));return false}
-function decide(rules,u,s){if(!Array.isArray(rules)||!rules.length)return null;for(const r of rules){if(subjectMatches(r.subject,u,s))return r.effect==='deny'?false:true}return null}
+function subjectMatches(subject,u,s,doc){const user=s.users[u]||{};if(subject==='any')return true;if(subject==='member')return !!s.users[u];if(subject==='member_signup_15days_ago')return !!user.createdAt&&(Date.now()-Date.parse(user.createdAt)>=15*86400000);if(subject==='contributor')return !!user.contributed;if(subject==='mobile_verified_member'||subject==='auto_verified_member')return (user.flags||[]).includes(subject);if(subject==='match_username_and_document_title')return String(doc||'').replace(/^사용자:/,'')===u;if(subject==='user:'+u)return true;if(subject.startsWith('group:'))return (s.groups[subject.slice(6)]?.members||[]).includes(u);if(subject.startsWith('perm:'))return has(s,u,subject.slice(5));return false}
+function decide(rules,u,s,doc){if(!Array.isArray(rules)||!rules.length)return null;for(const r of rules){if(subjectMatches(r.subject,u,s,doc))return r.effect==='deny'?false:true}return null}
 function can(s,u,action,doc){s=normalize(s);if(has(s,u,'developer')||has(s,u,'admin'))return true;
  let ns=String(doc||'').includes(':')?String(doc).split(':')[0]:'일반';
- let nr=decide(s.nsRules[ns]?.[action],u,s);if(nr!==null)return nr;
- let dr=decide(s.docRules[doc]?.[action],u,s);if(dr!==null)return dr;
+ let nr=decide(s.nsRules[ns]?.[action],u,s,doc);if(nr!==null)return nr;
+ let dr=decide(s.docRules[doc]?.[action],u,s,doc);if(dr!==null)return dr;
  return true;
 }
 function log(s,actor,target,action,detail){s.logs.unshift({time:new Date().toISOString(),actor,target,action,detail});s.logs=s.logs.slice(0,500)}
@@ -26,7 +26,7 @@ function grant(s,actor,target,permission,enabled){s=normalize(s);if(!target||tar
  if(!PERMISSIONS.includes(permission))throw Error('알 수 없는 권한입니다.');
  if(permission==='developer'&&!actorRoles.has('developer'))throw Error('developer 권한은 developer만 변경할 수 있습니다.');
  if(!actorRoles.has('developer')&&!actorRoles.has('admin')&&!actorRoles.has(permission))throw Error('자신이 보유한 권한만 부여하거나 회수할 수 있습니다.');
- s.users[target]=s.users[target]||{permissions:[],groups:[]};let a=s.users[target].permissions;
+ s.users[target]=s.users[target]||{permissions:[],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};let a=s.users[target].permissions;
  s.users[target].permissions=enabled?[...new Set([...a,permission])]:a.filter(x=>x!==permission);
  log(s,actor,target,enabled?'grant':'revoke',permission);return s;
 }
