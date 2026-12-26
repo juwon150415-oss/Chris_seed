@@ -14,7 +14,7 @@ async function passwordHash(password, salt) {
 function cors(request, response) {
   const origin = request.headers.get("Origin");
   const headers = new Headers(response.headers);
-  if (origin) {
+  if (origin === "https://juwon150415-oss.github.io") {
     headers.set("Access-Control-Allow-Origin", origin);
     headers.set("Vary", "Origin");
     headers.set("Access-Control-Allow-Headers", "Content-Type, Authorization");
@@ -159,6 +159,8 @@ async function route(request, env) {
     if (!(file instanceof File)) return fail("업로드할 파일을 선택해 주세요.");
     if (file.size < 1 || file.size > 5 * 1024 * 1024) return fail("파일 크기는 1바이트~5MB로 제한됩니다.");
     if (!(await allowed(env, user, documentTitle, "upload"))) return fail("이 문서에 파일을 올릴 권한이 없습니다.", 403);
+    const recentUploads = await env.DB.prepare("SELECT COUNT(*) AS n FROM uploads WHERE uploaded_by=? AND created_at >= datetime('now','-1 day')").bind(user.id).first();
+    if ((recentUploads?.n || 0) >= 10) return fail("계정당 하루 파일 업로드는 10개까지 가능합니다.", 429);
     const mime = (file.type || "application/octet-stream").toLowerCase();
     const allowedTypes = new Set(["image/png","image/jpeg","image/gif","image/webp","image/avif","application/pdf","text/plain","text/csv"]);
     if (!allowedTypes.has(mime)) return fail("PNG/JPEG/GIF/WebP/AVIF/PDF/TXT/CSV 파일만 업로드할 수 있습니다.", 415);
@@ -186,6 +188,7 @@ async function route(request, env) {
     const result = await gh.json().catch(() => ({}));
     if (!gh.ok) return fail("GitHub 파일 저장 실패 (" + gh.status + "): " + String(result.message || "저장소 설정을 확인해 주세요.").slice(0, 180), 502);
     const downloadUrl = result.content && result.content.download_url;
+    await env.DB.prepare("INSERT INTO uploads(id,object_key,filename,content_type,size,uploaded_by) VALUES(?,?,?,?,?,?)").bind(id(), filePath, file.name.slice(0, 255), mime, file.size, user.id).run();
     if (!downloadUrl) return fail("파일은 저장됐지만 다운로드 주소를 받지 못했습니다.", 502);
     return json({ ok: true, file: { name: file.name, path: filePath, size: file.size, type: mime, url: downloadUrl, htmlUrl: result.content.html_url, sha: result.content.sha } }, 201);
   }
