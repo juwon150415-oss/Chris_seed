@@ -18,7 +18,7 @@
    - `ADMIN_SETUP_TOKEN`: 길고 임의적인 일회용 초기 설정 문자열 (비밀번호와 다르게 설정)
 4. GitHub 저장소의 **Actions → Deploy Chris_seed Cloudflare Worker → Run workflow**를 실행합니다.
 5. 실행이 성공하면 Worker 주소는 보통 `https://chris-seed-api.<계정별-subdomain>.workers.dev` 형태입니다. Cloudflare Workers 대시보드에서 실제 주소를 확인합니다.
-6. 최초 관리자 계정은 Worker의 `POST /api/setup/admin`에 `{"setupToken":"초기 설정 문자열","password":"12자 이상 관리자 비밀번호"}` JSON을 보내 생성합니다. 사용자명은 `관리자`입니다. 성공하면 GitHub의 `ADMIN_SETUP_TOKEN` Secret을 삭제하거나 교체하고, 다음 배포 시에도 초기 설정 API가 다시 열리지 않도록 합니다.
+6. 최초 관리자 계정은 Worker의 `POST /api/setup/admin`에 `{"setupToken":"초기 설정 문자열","password":"12자 이상 관리자 비밀번호"}` JSON을 보내 생성합니다. 사용자명은 `관리자`입니다. 성공 후에는 `ADMIN_SETUP_TOKEN` Secret을 그대로 보관해도 됩니다. 이미 관리자 계정이 생성되면 D1의 사용자 수 검사 때문에 초기 설정 API는 다시 사용할 수 없습니다.
 7. 위키의 파일 올리기 버튼을 누르고 Worker 주소를 입력한 뒤 서버 계정으로 로그인합니다.
 
 **보안:** 어떤 토큰도 채팅에 보내지 마세요. GitHub 공개 저장소 파일은 누구나 볼 수 있습니다. 초기 관리자 비밀번호는 안전한 곳에 보관하세요.
@@ -42,7 +42,7 @@
 ## 중요한 상태
 현재 파일 업로드 버튼은 Cloudflare API에 연결되어 있습니다. 단, 기존 위키 계정/문서/ACL 전체는 여전히 브라우저 로컬 저장 방식이며 서버 계정과는 별개입니다. 파일 업로드에는 Cloudflare 서버 계정이 필요합니다.
 
-현재 첨부파일 업로드는 GitHub 저장소에 공개 파일로 저장합니다. 허용 형식은 PNG/JPEG/GIF/WebP/AVIF/PDF/TXT/CSV이며 파일당 최대 5MB입니다. 비공개 파일은 업로드하지 마세요.
+현재 첨부파일 업로드는 GitHub 저장소에 공개 파일로 저장합니다. 허용 형식은 PNG/JPEG/GIF/WebP/AVIF/PDF/TXT/CSV이며 파일당 최대 5MB, 계정당 하루 10개입니다. 비공개 파일은 업로드하지 마세요.
 
 운영 전 추가 보강:
 - ACL 규칙을 서버에서 기본 거부 방식으로 강화하고 관리자 UI를 API에 연결
