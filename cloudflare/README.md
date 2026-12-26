@@ -15,10 +15,13 @@
 4. R2에서 `chris-seed-files` 버킷을 만듭니다.
 5. 터미널에서 이 폴더로 이동해 `npm install`을 실행합니다.
 6. `npm run db:init`으로 스키마를 적용합니다.
-7. `npm run deploy`로 Worker를 배포합니다.
+7. `npx wrangler secret put ADMIN_SETUP_TOKEN`으로 충분히 긴 일회용 초기 설정 토큰을 등록합니다.
+8. `npm run deploy`로 Worker를 배포합니다.
+9. `POST /api/setup/admin`에 `{\"setupToken\":\"초기설정토큰\",\"password\":\"12자이상비밀번호\"}`를 보내 최초 관리자 계정을 생성합니다. 계정 생성 뒤에는 초기 설정 요청이 거부됩니다.
 
 ## API 초안
 - `GET /api/health`
+- `POST /api/setup/admin` (최초 관리자 1회 생성)
 - `POST /api/auth/register`
 - `POST /api/auth/login`
 - `GET /api/auth/me`
