@@ -52,7 +52,7 @@ input,textarea,select{border-radius:6px;border-color:var(--l)}
 <main class="content"><div class="crumb">The Seed Engine / <span id="crumbName">대문</span></div><h1 class="pagetitle" id="pageTitle">The Seed Engine</h1><div class="pageactions" id="pageActions"><button id="editBtn" class="primary">편집</button><button id="deleteBtn" class="danger">삭제</button><button id="historyBtn">역사</button><button id="talkBtn">토론</button><button id="moveBtn">이동</button><button id="uploadBtn">파일 올리기</button><button id="aclBtn">ACL</button><input id="uploadFile" type="file" hidden></div><article id="view" class="wiki"></article>
 <section class="editor" id="editor"><input id="title" placeholder="문서 제목"><input id="summary" placeholder="편집 요약 (선택 사항)" style="margin-top:8px"><div class="editbar" id="editbar"><button data-insert="'''굵게'''">굵게</button><button data-insert="''기울임''">기울임</button><button data-insert="__밑줄__">밑줄</button><button data-insert="~~취소선~~">취소선</button><button data-insert="== 문단 제목 ==">문단</button><button data-insert="[[문서명|표시명]]">링크</button><button data-insert="[* 각주 내용]">각주</button><button data-insert="[include(틀:이름)]">틀</button><button data-insert="|| 셀 1 || 셀 2 ||">표</button><button data-insert="{{{#!wiki style=&quot;text-align:center&quot;\n내용\n}}}">박스</button><button data-insert="{{{#!folding 펼치기\n접힌 내용\n}}}">접기</button><button data-insert="{{{#!wiki style=&quot;border:1px solid #f39800;padding:12px;border-radius:6px;&quot;\n내용\n}}}">위키 박스</button><button data-insert="{{{#!dark-style\n내용\n}}}">어두운 박스</button><button data-insert="{{{#!syntax js\nconsole.log(&quot;Hello&quot;);\n}}}">코드</button><button data-insert="{{{#ff0000|bg=#fff0f0|size=18px 강조 문구}}}">스타일</button><button data-insert="[ruby(한자,かんじ)]">루비</button><button data-insert="[date]">날짜</button><button data-insert="[dday(2027-01-01)]">D-day</button><button data-insert="[목차]">목차</button><button data-insert="----">수평선</button><button data-insert=&quot;&gt; 인용문&quot;>인용</button></div><textarea id="source" spellcheck="false" placeholder="알파위키식 나무마크 문법으로 작성하세요."></textarea><div class="pageactions"><button class="primary" id="saveBtn">저장</button><button id="cancelBtn">취소</button><button id="previewBtn">미리보기</button></div><div class="status" id="autosave"></div></section><div class="status" id="status" role="status" aria-live="polite"></div><section class="history" id="history" hidden><b>수정 기록</b><div id="historyList"></div></section></main></div>
 <footer class="footer">The Seed Engine · Alpha-style markup practice engine · 로컬 자동 암호화 저장</footer>
-<script src="namumark.js"></script><script src="acl.js"></script>
+<script src="namumark.js"></script><script src="acl.js"></script><script src="namumark-wasm-adapter.js"></script>
 <script>
 (()=>{'use strict';
 const DB='seed-engine-vault',STORE='vault',DATA='documents',KEYID='crypto-key',LEGACY=['seed-engine-v20','seed-engine-v14'], $=id=>document.getElementById(id);
@@ -70,7 +70,7 @@ function put(k,v){return new Promise((ok,no)=>{let tx=db.transaction(STORE,'read
 async function encrypt(){let iv=crypto.getRandomValues(new Uint8Array(12)),plain=new TextEncoder().encode(JSON.stringify({version:4,documents:docs,acl:aclState})),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain),out=new Uint8Array(17+cipher.byteLength);out.set([83,69,69,68,1],0);out.set(iv,5);out.set(new Uint8Array(cipher),17);return out}
 async function decrypt(value){let a=value instanceof ArrayBuffer?new Uint8Array(value):new Uint8Array(value);if(a.length<34||a[0]!==83||a[1]!==69||a[2]!==69||a[3]!==68)throw Error('바이너리 형식 오류');let plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(5,17)},key,a.slice(17)),o=JSON.parse(new TextDecoder().decode(plain)),out={};aclState=window.SeedACL.normalize(o.acl||window.SeedACL.fresh());for(let [n,v] of Object.entries(o.documents||{}))if(v&&typeof v.text==='string')out[n]={text:v.text,history:Array.isArray(v.history)?v.history.slice(0,30):[],updatedAt:v.updatedAt,summary:v.summary};return out}
 async function persist(){await put(DATA,await encrypt());$('vaultState').textContent='🔒 암호화 저장 완료 · '+new Date().toLocaleTimeString('ko-KR')}
-async function init(){if(!currentUser){currentUser=(prompt('이 위키에서 사용할 로컬 사용자명','관리자')||'관리자').trim()||'관리자';localStorage.setItem('seed-username',currentUser)}if(!crypto.subtle||!indexedDB)throw Error('Web Crypto 또는 IndexedDB 미지원');db=await openDB();key=await get(KEYID);if(!key){key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await put(KEYID,key)}let bin=await get(DATA);if(bin)docs=await decrypt(bin);else{for(let k of LEGACY){try{let o=JSON.parse(localStorage.getItem(k)||'null');if(o&&Object.keys(o).length){for(let [n,v] of Object.entries(o))if(typeof v==='string')docs[n]={text:v,history:[]};else if(v&&typeof v.text==='string')docs[n]={text:v.text,history:v.history||[]};break}}catch(e){}}if(!Object.keys(docs).length)for(let [n,t] of Object.entries(starter))docs[n]={text:t,history:[]};aclState=window.SeedACL.fresh();aclState.owner=currentUser;aclState.users[currentUser]={permissions:['developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'],groups:[]};window.SeedACL.logs;await persist();LEGACY.forEach(k=>localStorage.removeItem(k))}if(!aclState.owner){aclState.owner=currentUser;aclState.users[currentUser]={permissions:['developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'],groups:[]};await persist()}else if(!aclState.users[currentUser])aclState.users[currentUser]={permissions:[],groups:[]};$('vaultState').textContent='🔒 AES-256-GCM 암호화 저장 중 · '+esc(currentUser)}
+async function init(){if(!currentUser){currentUser=(prompt('이 위키에서 사용할 로컬 사용자명','관리자')||'관리자').trim()||'관리자';localStorage.setItem('seed-username',currentUser)}if(!crypto.subtle||!indexedDB)throw Error('Web Crypto 또는 IndexedDB 미지원');db=await openDB();key=await get(KEYID);if(!key){key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await put(KEYID,key)}let bin=await get(DATA);if(bin)docs=await decrypt(bin);else{for(let k of LEGACY){try{let o=JSON.parse(localStorage.getItem(k)||'null');if(o&&Object.keys(o).length){for(let [n,v] of Object.entries(o))if(typeof v==='string')docs[n]={text:v,history:[]};else if(v&&typeof v.text==='string')docs[n]={text:v.text,history:v.history||[]};break}}catch(e){}}if(!Object.keys(docs).length)for(let [n,t] of Object.entries(starter))docs[n]={text:t,history:[]};aclState=window.SeedACL.fresh();aclState.owner=currentUser;aclState.users[currentUser]={permissions:['developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'],groups:[]};window.SeedACL.logs;await persist();LEGACY.forEach(k=>localStorage.removeItem(k))}if(!aclState.owner){aclState.owner=currentUser;aclState.users[currentUser]={permissions:['developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'],groups:[]};await persist()}else if(!aclState.users[currentUser])aclState.users[currentUser]={permissions:[],groups:[]};await (window.SeedNamumarkWasmReady||Promise.resolve(null));$('vaultState').textContent='🔒 AES-256-GCM · '+esc(currentUser)+' · '+(window.SeedNamumarkWasm?'Namumark WASM '+esc(window.SeedNamumarkWasm.version):'JS 호환 파서')}
 function scanDelimited(s,start,open,close){
  let depth=1,q='',esc=false;
  for(let i=start+open.length;i<s.length;i++){
@@ -127,10 +127,22 @@ function inline(source){
  return out;
 }
 function render(source){
+ const needsCompat=/\\[include\\s*\\(|\\[(?:date|datetime|dday|pagecount|목차|각주)(?:\\(|\\])/i.test(source);
+ if(window.SeedNamumarkWasm&&!needsCompat){
+  try{
+   let html=window.SeedNamumarkWasm.renderHtml(source);
+   html=html.replace(/<a\\s+href="([^"]*)"([^>]*)>/gi,(all,href,rest)=>{
+    if(/^(?:https?:|mailto:|#|javascript:)/i.test(href))return all;
+    let target=href.replace(/^\\/w\\//,'').replace(/^\\.\\//,'');
+    try{target=decodeURIComponent(target)}catch(e){}
+    return '<a href="#" data-doc="'+esc(target)+'"'+rest+'>';
+   });
+   footnotes=[];headings=[];
+   return html;
+  }catch(e){console.warn('WASM parser fallback:',e)}
+ }
  const result=window.SeedNamumark.render(source,{docs,style,escape:esc});
- footnotes=result.footnotes;
- headings=result.headings;
- return result.html;
+ footnotes=result.footnotes;headings=result.headings;return result.html;
 }
 function nsOf(n){const i=n.indexOf(':');return i<0?'일반':n.slice(0,i)}
 function can(action,doc){return window.SeedACL.can(aclState,currentUser,action,doc)}
