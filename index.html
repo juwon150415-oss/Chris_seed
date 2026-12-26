@@ -45,6 +45,72 @@ input,textarea,select{border-radius:6px;border-color:var(--l)}
 .status{color:var(--m)}
 @media(max-width:800px){.wrap{grid-template-columns:1fr;margin:10px auto}.content{padding:20px 15px}.side{position:static}}
 </style>
+<style id="alphawiki-inspired-skin">
+/* AlphaWiki-inspired skin: original implementation, using AlphaWiki's blue identity */
+:root{--a:#abcdef;--bg:#f7f8fa;--p:#fff;--t:#20252b;--m:#737b85;--l:#d9dde3;--soft:#f0f6fb;--link:#2876a8;--shadow:none}
+[data-theme=dark]{--a:#6689a8;--bg:#202328;--p:#292e35;--t:#e8ebef;--m:#a8b0ba;--l:#454d57;--soft:#303d49;--link:#9bc9ed}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--t);font-family:Arial,"Noto Sans KR",sans-serif;font-size:15px;line-height:1.7;letter-spacing:0}
+.top{background:var(--p);border:0;border-bottom:3px solid var(--a);box-shadow:0 1px 3px #00000012}
+.topin{max-width:1240px;min-height:58px;padding:7px 16px;gap:22px}
+.logo{font-size:23px;font-weight:750;letter-spacing:-.7px;color:var(--t)}
+.logo span{color:#6b9ec4}
+.nav{gap:0;align-items:stretch;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.nav a{display:inline-flex;align-items:center;white-space:nowrap;color:var(--t);font-size:14px;padding:8px 10px;border-bottom:2px solid transparent}
+.nav a:hover{color:#397eae;background:var(--soft);text-decoration:none;border-bottom-color:#abcdef}
+.top .actions{gap:5px}
+.top .actions button{background:var(--p);color:var(--t);border:1px solid var(--l);border-radius:3px;padding:6px 9px;font-size:13px}
+.wrap{max-width:1240px;grid-template-columns:245px minmax(0,1fr);gap:16px;margin:17px auto;padding:0 14px}
+.side,.content{background:var(--p);border:1px solid var(--l);border-radius:3px;box-shadow:none}
+.side{padding:13px;position:sticky;top:12px}
+.side h3{font-size:15px;font-weight:700;border-bottom:2px solid var(--a);padding:0 0 7px;margin:0 0 10px}
+.side input,.side select{border-radius:3px;padding:7px 9px;font-size:14px}
+.sidebtns{gap:5px}.sidebtns button{border-radius:3px;padding:6px 4px}
+.doclist{max-height:52vh}.docitem{border-radius:2px;padding:5px 7px;font-size:13px}
+.docitem:hover{background:var(--soft)}
+.docitem.active{background:var(--soft);border-left:3px solid #8eb6d4;color:var(--t);font-weight:700}
+.sideinfo{font-size:11px}
+.content{padding:25px 30px;min-height:76vh}
+.crumb{font-size:12px;color:var(--m);margin-bottom:8px}
+.pagetitle{font-size:27px;line-height:1.4;font-weight:600;letter-spacing:-.5px;margin:0 0 12px;padding:0 0 10px;border-bottom:1px solid var(--l)}
+.pageactions{gap:0;margin:0 0 18px;border-bottom:1px solid var(--l);padding-bottom:8px}
+.pageactions button{font-size:13px;border-radius:3px;padding:5px 10px;margin:0 4px 3px 0}
+button{border-radius:3px;border:1px solid #cbd2d9;background:var(--p);color:var(--t);padding:6px 10px}
+button:hover{border-color:#8eb6d4;background:var(--soft)}
+button.primary{background:#8eb6d4;border-color:#8eb6d4;color:#172b3a;font-weight:700}
+button.danger{color:#b42318}
+input,textarea,select{border-radius:3px;border-color:#cbd2d9}
+input:focus,textarea:focus,select:focus{border-color:#83b0d2;box-shadow:0 0 0 2px #abcdef55;outline:0}
+.wiki{font-size:15px;line-height:1.8;min-height:260px}
+.wiki h1,.wiki h2,.wiki h3,.wiki h4,.wiki h5,.wiki h6{font-weight:600;letter-spacing:0;border-bottom:1px solid var(--l);padding-bottom:5px;margin:1.45em 0 .65em}
+.wiki h1{font-size:1.65em}.wiki h2{font-size:1.4em}.wiki h3{font-size:1.2em}
+.wiki a{color:var(--link)}.wiki a:visited{color:#735a9e}
+.wiki blockquote{background:var(--soft);border-left:3px solid #9bbbd3;padding:8px 13px}
+.wiki table{display:table;width:auto;max-width:100%;border-collapse:collapse;overflow-x:auto}
+.wiki td,.wiki th{border:1px solid #cbd2d9;padding:6px 10px}
+.wiki th{background:#eaf2f8;color:#263746}
+[data-theme=dark] .wiki th{background:#354454;color:#edf4fa}
+.wiki .toc{display:table;background:var(--p);border:1px solid var(--l);border-radius:2px;padding:9px 14px;min-width:190px}
+.wiki .toc-title{font-weight:700;border-bottom:1px solid var(--l);padding-bottom:4px;margin-bottom:5px}
+.wiki .fold{border:1px solid var(--l);border-radius:2px}
+.wiki .fold summary{background:var(--soft);border-bottom:1px solid var(--l);padding:7px 10px}
+.wiki .wiki-box{border-radius:2px}
+.wiki .category-list{border-top:1px solid var(--l);margin-top:25px;padding-top:9px;color:var(--m)}
+.editor textarea{border-radius:3px;min-height:56vh}
+.editbar{border-radius:3px;background:var(--bg);padding:7px;gap:4px}
+.editbar button{border-radius:3px}
+.historyrow{border-bottom:1px solid var(--l)}
+.footer{max-width:1240px;padding:0 14px 20px}
+@media(max-width:900px){
+ .topin{gap:8px}.nav{order:3;flex-basis:100%;overflow-x:auto;gap:0}
+ .nav a{padding:7px 9px}.wrap{grid-template-columns:1fr;margin:9px auto;gap:9px;padding:0 8px}
+ .side{position:static;padding:11px}.doclist{max-height:125px}
+ .content{padding:18px 14px;min-height:65vh}.pagetitle{font-size:24px}
+ .pageactions{gap:4px}.pageactions button{margin:0 2px 3px 0}
+}
+</style>
+
 <script src="https://cdn.jsdelivr.net/npm/@tabler/core@1.8.6/dist/js/tabler.min.js" defer></script>
 </head><body>
 <header class="top"><div class="topin"><a href="#" class="logo" id="homeLink"><span>α</span> The Seed</a><nav class="nav"><a href="#" id="navHome">대문</a><a href="#" id="navRecent">최근 변경</a><a href="#" id="navCategories">분류</a><a href="#" id="navUser">사용자 문서</a><a href="#" id="navHelp">문법 도움말</a><a href="#" id="navTalk">토론</a><a href="#" id="navFiles">파일</a><a href="#" id="navPermissions">권한</a></nav><div class="actions"><button id="themeBtn">다크 모드</button><button id="backupBtn">백업</button><button id="restoreBtn">복원</button><input id="restoreFile" type="file" accept=".seed,.bin,application/octet-stream" hidden></div></div></header>
