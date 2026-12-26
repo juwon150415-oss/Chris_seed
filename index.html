@@ -127,13 +127,13 @@ function inline(source){
  return out;
 }
 function render(source){
- const needsCompat=/\\[include\\s*\\(|\\[(?:date|datetime|dday|pagecount|목차|각주)(?:\\(|\\])/i.test(source);
+ const needsCompat=/\[include\s*\(|\[(?:date|datetime|dday|pagecount|목차|각주)(?:\(|\])/i.test(source);
  if(window.SeedNamumarkWasm&&!needsCompat){
   try{
    let html=window.SeedNamumarkWasm.renderHtml(source);
-   html=html.replace(/<a\\s+href="([^"]*)"([^>]*)>/gi,(all,href,rest)=>{
+   html=html.replace(/<a\s+href="([^"]*)"([^>]*)>/gi,(all,href,rest)=>{
     if(/^(?:https?:|mailto:|#|javascript:)/i.test(href))return all;
-    let target=href.replace(/^\\/w\\//,'').replace(/^\\.\\//,'');
+    let target=href.replace(/^\/w\//,'').replace(/^\.\//,'');
     try{target=decodeURIComponent(target)}catch(e){}
     return '<a href="#" data-doc="'+esc(target)+'"'+rest+'>';
    });
