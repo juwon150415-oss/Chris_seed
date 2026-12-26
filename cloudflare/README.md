@@ -11,13 +11,13 @@
 1. Cloudflare 계정에서 Workers & Pages와 D1을 엽니다.
 2. D1 데이터베이스 이름을 `chris-seed`로 생성합니다.
 3. 생성된 database ID를 `wrangler.toml`의 `database_id`에 입력합니다.
-5. 터미널에서 이 폴더로 이동해 `npm install`을 실행합니다.
-6. `npm run db:init`으로 스키마를 적용합니다.
-7. `npx wrangler secret put ADMIN_SETUP_TOKEN`으로 충분히 긴 일회용 초기 설정 토큰을 등록합니다.
-8. `npx wrangler secret put GITHUB_TOKEN`으로 `Chris_seed-files` 저장소에 대한 Contents 읽기/쓰기 권한만 가진 Fine-grained PAT를 등록합니다. 토큰은 절대 프런트엔드 코드나 GitHub 저장소에 넣지 마세요.
-9. `npm run deploy`로 Worker를 배포합니다.
-10. `POST /api/setup/admin`에 `{\"setupToken\":\"초기설정토큰\",\"password\":\"12자이상비밀번호\"}`를 보내 최초 관리자 계정을 생성합니다. 계정 생성 뒤에는 초기 설정 요청이 거부됩니다.
-11. 위키의 파일 올리기 버튼을 누르고 Worker 주소를 입력한 뒤 서버 계정으로 로그인하면 업로드할 수 있습니다.
+4. 터미널에서 이 폴더로 이동해 `npm install`을 실행합니다.
+5. `npm run db:init`으로 스키마를 적용합니다.
+6. `npx wrangler secret put ADMIN_SETUP_TOKEN`으로 충분히 긴 일회용 초기 설정 토큰을 등록합니다.
+7. `npx wrangler secret put GITHUB_TOKEN`으로 `Chris_seed-files` 저장소에 대한 Contents 읽기/쓰기 권한만 가진 Fine-grained PAT를 등록합니다. 토큰은 절대 프런트엔드 코드나 GitHub 저장소에 넣지 마세요.
+8. `npm run deploy`로 Worker를 배포합니다.
+9. `POST /api/setup/admin`에 `{\"setupToken\":\"초기설정토큰\",\"password\":\"12자이상비밀번호\"}`를 보내 최초 관리자 계정을 생성합니다. 계정 생성 뒤에는 초기 설정 요청이 거부됩니다.
+10. 위키의 파일 올리기 버튼을 누르고 Worker 주소를 입력한 뒤 서버 계정으로 로그인하면 업로드할 수 있습니다.
 
 ## API 초안
 - `GET /api/health`
