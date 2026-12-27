@@ -242,15 +242,16 @@ $('deleteBtn').onclick=async()=>{if(!can('delete',current)){status('삭제 권�
  if(!username)throw Error('먼저 위키 계정으로 로그인하세요.');
  const password=prompt(username+' 위키 계정 비밀번호를 입력하세요. 서버 계정이 없으면 같은 아이디와 비밀번호로 자동 연결됩니다.');
  if(!password)return false;
- const send=async(path)=>{const r=await fetch(apiBase+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});return {res:r,data:await r.json().catch(()=>({}))}};
+ const send=async(path)=>{let r,data;try{r=await fetch(apiBase+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});data=await r.json().catch(()=>({}));}catch(e){throw Error('인증 요청 실패 ('+path+'): '+String(e?.message||e));}return {res:r,data};};
+ const authError=(label,result)=>label+' (HTTP '+result.res.status+')'+(result.data.error?' · '+result.data.error:'')+(result.data.diagnostic?' · 진단: '+result.data.diagnostic:'')+(result.data.path?' · 서버 경로: '+result.data.path:'');
  let result=await send('/api/auth/login');
  if(result.res.status===401){
   const created=await send('/api/auth/register');
   if(created.res.ok)result=await send('/api/auth/login');
   else if(created.res.status===409)throw Error('같은 아이디의 서버 계정이 이미 있습니다. 서버 계정 비밀번호가 위키 계정과 다를 수 있어요.');
-  else throw Error(created.data.error||'계정 자동 연결에 실패했습니다.');
+  else throw Error(authError('계정 자동 연결에 실패했습니다.',created));
  }
- if(!result.res.ok||!result.data.token)throw Error(result.data.error||'서버 인증에 실패했습니다.');
+ if(!result.res.ok||!result.data.token)throw Error(authError('서버 인증에 실패했습니다.',result));
  apiToken=result.data.token;sessionStorage.setItem('seed-api-token',apiToken);return true
 }
 async function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(apiToken)headers.set('Authorization','Bearer '+apiToken);const res=await fetch(apiBase+path,{...options,headers});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error((data.error||'API 오류')+' (HTTP '+res.status+', '+path+')'+(data.diagnostic?' · 진단: '+data.diagnostic:'')+(data.path&&data.path!==path?' · 서버 경로: '+data.path:''));return data}
