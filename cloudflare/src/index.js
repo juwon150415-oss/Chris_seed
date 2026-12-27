@@ -38,6 +38,38 @@ async function requireUser(request, env) {
 }
 async function allowed(env, user, title, action) {
   if (user.role === "admin" || user.role === "developer") return true;
+  const setting = await env.DB.prepare("SELECT setting_value FROM wiki_settings WHERE setting_key='acl'").first();
+  if (setting?.setting_value) {
+    let state;
+    try { state = JSON.parse(setting.setting_value); } catch { state = null; }
+    if (state) {
+      const account = state.users?.[user.username] || {};
+      const permissions = new Set(account.permissions || []);
+      for (const [name, group] of Object.entries(state.groups || {})) {
+        if ((group.members || []).includes(user.username)) for (const p of (group.permissions || [])) permissions.add(p);
+      }
+      if (permissions.has("admin") || permissions.has("developer")) return true;
+      const ns = title.includes(":") ? title.split(":")[0] : "일반";
+      const matches = (rules) => {
+        for (const rule of (Array.isArray(rules) ? rules : [])) {
+          const subject = String(rule.subject || "");
+          let match = subject === "any" || (subject === "member" && !!state.users?.[user.username]) ||
+            (subject === "contributor" && !!account.contributed);
+          if (subject.startsWith("user:")) match = subject.slice(5).toLowerCase() === user.username.toLowerCase();
+          if (subject.startsWith("group:")) match = (state.groups?.[subject.slice(6)]?.members || []).includes(user.username);
+          if (subject.startsWith("perm:")) match = permissions.has(subject.slice(5));
+          if (subject === "member_signup_15days_ago" && account.createdAt) match = Date.now() - Date.parse(account.createdAt) >= 15 * 86400000;
+          if (match) return rule.effect !== "deny";
+        }
+        return null;
+      };
+      const namespaceDecision = matches(state.nsRules?.[ns]?.[action]);
+      if (namespaceDecision !== null) return namespaceDecision;
+      const documentDecision = matches(state.docRules?.[title]?.[action]);
+      if (documentDecision !== null) return documentDecision;
+      return true;
+    }
+  }
   const rows = await env.DB.prepare(`SELECT subject_type,subject_value,effect FROM acl_rules
     WHERE scope='document' AND target IN (?, '*') AND action=?
     ORDER BY CASE WHEN target=? THEN 0 ELSE 1 END, priority ASC, id ASC`)
@@ -133,6 +165,12 @@ async function route(request, env) {
     return json({ ok: true });
   }
 
+  if (path === "/api/users" && request.method === "GET") {
+    if (!['admin','developer'].includes(user.role)) return fail("사용자 목록은 최고 관리자만 볼 수 있습니다.", 403);
+    const rows = await env.DB.prepare("SELECT username,role,created_at,disabled FROM users ORDER BY username").all();
+    return json({ users: rows.results || [] });
+  }
+
   if (path === "/api/documents" && request.method === "GET") {
     const q = (url.searchParams.get("q") || "").slice(0, 100);
     const includeContent = url.searchParams.get("includeContent") === "1";
@@ -140,7 +178,9 @@ async function route(request, env) {
       ? "SELECT title,namespace,content,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 1000"
       : "SELECT title,namespace,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 1000";
     const rows = await env.DB.prepare(query).bind(`%${q}%`).all();
-    return json({ documents: rows.results || [] });
+    const visible = [];
+    for (const item of (rows.results || [])) if (await allowed(env, user, item.title, "read")) visible.push(item);
+    return json({ documents: visible });
   }
   const revisionMatch = path.match(/^\/api\/documents\/(.+)\/revisions$/);
   if (revisionMatch && request.method === "GET") {
