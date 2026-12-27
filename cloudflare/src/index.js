@@ -88,7 +88,7 @@ async function allowed(env, user, title, action) {
 async function route(request, env) {
   const url = new URL(request.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
-  if (path === "/api/health" && request.method === "GET") return json({ ok: true, service: "Chris_seed API" });
+  if (path === "/api/health" && request.method === "GET") return json({ ok: true, service: "Chris_seed API", storage: "Cloudflare D1", version: 2 });
 
   if (path === "/api/setup/admin" && request.method === "POST") {
     if (!env.ADMIN_SETUP_TOKEN) return fail("관리자 초기 설정 토큰이 서버에 설정되지 않았습니다.", 503);
