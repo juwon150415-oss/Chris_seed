@@ -215,6 +215,6 @@ async function route(request, env) {
 export default {
   async fetch(request, env) {
     try { return cors(request, await route(request, env)); }
-    catch (error) { console.error("Chris_seed API internal error:", error); return cors(request, json({ error: "서버 내부 오류가 발생했습니다.", diagnostic: String(error?.message || error || "unknown").slice(0, 240) }, 500)); }
+    catch (error) { const diagnostic = String(error?.stack || error?.message || error || "unknown").slice(0, 1200); console.error("Chris_seed API internal error:", { path: new URL(request.url).pathname, method: request.method, diagnostic }); return cors(request, json({ error: "서버 내부 오류가 발생했습니다.", diagnostic, path: new URL(request.url).pathname, method: request.method }, 500)); }
   }
 };
