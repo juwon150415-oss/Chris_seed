@@ -198,10 +198,10 @@ async function route(request, env) {
       return doc ? json({ document: doc }) : fail("문서를 찾을 수 없습니다.", 404);
     }
     if (request.method === "PUT") {
-      if (!(await allowed(env, user, title, "edit"))) return fail("문서를 편집할 권한이 없습니다.", 403);
       const data = await body(request);
       if (!data || typeof data.content !== "string" || data.content.length > 500000) return fail("문서 내용이 없거나 너무 깁니다.");
       const old = await env.DB.prepare("SELECT revision,created_by,content FROM documents WHERE title=?").bind(title).first();
+      if (!(await allowed(env, user, title, old ? "edit" : "create"))) return fail(old ? "문서를 편집할 권한이 없습니다." : "문서를 생성할 권한이 없습니다.", 403);
       if (data.expectedRevision !== undefined && Number(data.expectedRevision) !== (old?.revision || 0))
         return json({ error: "문서가 다른 기기에서 먼저 수정되었습니다. 최신 문서를 다시 불러와 주세요.", conflict: true, currentRevision: old?.revision || 0 }, 409);
       const revision = (old?.revision || 0) + 1;
