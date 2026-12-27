@@ -253,7 +253,7 @@ $('deleteBtn').onclick=async()=>{if(!can('delete',current)){status('삭제 권�
  if(!result.res.ok||!result.data.token)throw Error(result.data.error||'서버 인증에 실패했습니다.');
  apiToken=result.data.token;sessionStorage.setItem('seed-api-token',apiToken);return true
 }
-async function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(apiToken)headers.set('Authorization','Bearer '+apiToken);const res=await fetch(apiBase+path,{...options,headers});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error(data.error||('API 오류 '+res.status));return data}
+async function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(apiToken)headers.set('Authorization','Bearer '+apiToken);const res=await fetch(apiBase+path,{...options,headers});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error((data.error||('API 오류 '+res.status))+(data.diagnostic?' · 원인: '+data.diagnostic:''));return data}
 async function syncServer(){try{if(!await remoteLogin())return;status('서버 문서 확인 중…');const listed=await apiFetch('/api/documents');const remoteNames=new Set((listed.documents||[]).map(x=>x.title));let pushed=0,pulled=0;
 for(const [name,doc] of Object.entries(docs)){if(!remoteNames.has(name)){await apiFetch('/api/documents/'+encodeURIComponent(name),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:doc.text,summary:doc.summary||'초기 동기화'})});pushed++}}
 for(const item of (listed.documents||[])){if(!docs[item.title]){const got=await apiFetch('/api/documents/'+encodeURIComponent(item.title));const d=got.document;if(d){docs[d.title]={text:d.content,history:[],updatedAt:d.updated_at||new Date().toISOString(),summary:'서버에서 가져옴'};pulled++}}}
