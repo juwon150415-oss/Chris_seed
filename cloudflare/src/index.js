@@ -228,11 +228,14 @@ async function route(request, env) {
 
   if (path === "/api/discussions" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT d.*,u.username AS author FROM discussions d JOIN users u ON u.id=d.created_by ORDER BY d.updated_at DESC LIMIT 100").all();
-    return json({ discussions: rows.results || [] });
+    const visible = [];
+    for (const thread of (rows.results || [])) if (!thread.document_title || await allowed(env, user, thread.document_title, "discuss")) visible.push(thread);
+    return json({ discussions: visible });
   }
   if (path === "/api/discussions" && request.method === "POST") {
     const data = await body(request);
     if (!data || !String(data.title || "").trim() || !String(data.content || "").trim()) return fail("토론 제목과 첫 글을 입력해 주세요.");
+    if (data.documentTitle && !(await allowed(env, user, String(data.documentTitle), "discuss"))) return fail("이 문서의 토론 권한이 없습니다.", 403);
     const did = id();
     await env.DB.batch([
       env.DB.prepare("INSERT INTO discussions(id,title,document_title,created_by) VALUES(?,?,?,?)").bind(did, String(data.title).slice(0,160), data.documentTitle || null, user.id),
@@ -284,6 +287,9 @@ async function route(request, env) {
 
   const discussionMatch = path.match(/^\/api\/discussions\/([^/]+)\/posts$/);
   if (discussionMatch && request.method === "GET") {
+    const thread = await env.DB.prepare("SELECT document_title FROM discussions WHERE id=?").bind(discussionMatch[1]).first();
+    if (!thread) return fail("토론을 찾을 수 없습니다.", 404);
+    if (thread.document_title && !(await allowed(env, user, thread.document_title, "discuss"))) return fail("이 토론을 열람할 권한이 없습니다.", 403);
     const posts = await env.DB.prepare("SELECT p.id,p.content,p.created_at,u.username AS author FROM discussion_posts p JOIN users u ON u.id=p.author_id WHERE p.discussion_id=? ORDER BY p.id")
       .bind(discussionMatch[1]).all();
     return json({ posts: posts.results || [] });
@@ -291,8 +297,9 @@ async function route(request, env) {
   if (discussionMatch && request.method === "POST") {
     const data = await body(request);
     if (!data || !String(data.content || "").trim()) return fail("내용을 입력해 주세요.");
-    const exists = await env.DB.prepare("SELECT id FROM discussions WHERE id=? AND status='open'").bind(discussionMatch[1]).first();
+    const exists = await env.DB.prepare("SELECT id,document_title FROM discussions WHERE id=? AND status='open'").bind(discussionMatch[1]).first();
     if (!exists) return fail("열린 토론을 찾을 수 없습니다.", 404);
+    if (exists.document_title && !(await allowed(env, user, exists.document_title, "discuss"))) return fail("이 토론에 답글을 작성할 권한이 없습니다.", 403);
     await env.DB.prepare("INSERT INTO discussion_posts(discussion_id,author_id,content) VALUES(?,?,?)")
       .bind(discussionMatch[1], user.id, String(data.content).slice(0,20000)).run();
     await env.DB.prepare("UPDATE discussions SET updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(discussionMatch[1]).run();
