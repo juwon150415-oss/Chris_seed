@@ -308,7 +308,7 @@ async function syncServer(){
 }
 $('serverSyncBtn').onclick=syncServer;
 $('uploadBtn').onclick=async()=>{if(!can('upload',current||'파일:')){status('현재 문서의 파일 올리기 권한이 없습니다.');return}try{if(await remoteLogin())$('uploadFile').click()}catch(e){status(e.message)}};
-$('uploadFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const target=current||'파일:';if(!can('upload',target)){status('파일 올리기 권한이 없습니다.');e.target.value='';return}if(f.size>5*1024*1024){status('파일은 5MB 이하만 올릴 수 있습니다.');e.target.value='';return}try{if(!apiToken&&!await remoteLogin())return;const form=new FormData();form.append('file',f);form.append('documentTitle',target);status('Chris_seed-files에 업로드 중…');let res=await fetch(apiBase+'/api/files',{method:'POST',headers:{Authorization:'Bearer '+apiToken},body:form});let data=await res.json().catch(()=>({}));if(res.status===401){apiToken='';sessionStorage.removeItem('seed-api-token');if(await remoteLogin()){res=await fetch(apiBase+'/api/files',{method:'POST',headers:{Authorization:'Bearer '+apiToken},body:form});data=await res.json().catch(()=>({}))}}if(!res.ok||!data.file)throw Error(data.error||'파일 업로드에 실패했습니다.');const fdata=data.file,n='파일:'+f.name;docs[n]={text:'__SEED_FILE_REMOTE__:'+JSON.stringify(fdata),history:[],updatedAt:new Date().toISOString()};await persist();updateList();show(n);status('파일을 Chris_seed-files에 업로드했습니다.');}catch(err){status(err.message)}finally{e.target.value=''}};$('historyList').onclick=async e=>{let b=e.target.closest('[data-rev]');if(!b||!current)return;let v=docs[current].history[+b.dataset.rev];if(v&&confirm('이전 버전을 복원할까요?')){await commit(current,v.text,false);status('이전 버전을 복원했습니다.')}};
+$('uploadFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const target=current||'파일:';if(!can('upload',target)){status('파일 올리기 권한이 없습니다.');e.target.value='';return}if(f.size>5*1024*1024){status('파일은 5MB 이하만 올릴 수 있습니다.');e.target.value='';return}try{if(!apiToken&&!await remoteLogin())return;const form=new FormData();form.append('file',f);form.append('documentTitle',target);status('Chris_seed-files에 업로드 중…');let res=await fetch(apiBase+'/api/files',{method:'POST',headers:{Authorization:'Bearer '+apiToken},body:form});let data=await res.json().catch(()=>({}));if(res.status===401){apiToken='';sessionStorage.removeItem('seed-api-token');if(await remoteLogin()){res=await fetch(apiBase+'/api/files',{method:'POST',headers:{Authorization:'Bearer '+apiToken},body:form});data=await res.json().catch(()=>({}))}}if(!res.ok||!data.file)throw Error(data.error||'파일 업로드에 실패했습니다.');const fdata=data.file,n='파일:'+f.name;await apiFetch('/api/documents/'+encodeURIComponent(n),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:'__SEED_FILE_REMOTE__:'+JSON.stringify(fdata),summary:'파일 업로드',expectedRevision:0})});docs[n]={text:'__SEED_FILE_REMOTE__:'+JSON.stringify(fdata),history:[],updatedAt:new Date().toISOString(),serverRevision:1};await persist();updateList();show(n);status('파일을 Chris_seed-files에 업로드했습니다.');}catch(err){status(err.message)}finally{e.target.value=''}};$('historyList').onclick=async e=>{let b=e.target.closest('[data-rev]');if(!b||!current)return;let v=docs[current].history[+b.dataset.rev];if(v&&confirm('이전 버전을 복원할까요?')){await commit(current,v.text,false);status('이전 버전을 복원했습니다.')}};
 $('search').oninput=updateList;$('namespaceFilter').onchange=updateList;$('sortBtn').onclick=()=>{reverse=!reverse;updateList()};$('doclist').onclick=e=>{let b=e.target.closest('[data-doc]');if(b){if(dirty&&!confirm('편집 중인 변경 사항을 버릴까요?'))return;show(b.dataset.doc)}};$('view').onclick=e=>{let a=e.target.closest('[data-doc]');if(a){e.preventDefault();if(docs[a.dataset.doc]||a.dataset.doc.startsWith('분류:'))show(a.dataset.doc);else if(confirm('문서가 없습니다. 새로 만들까요?')){current='';edit(true);$('title').value=a.dataset.doc}}};
 $('source').oninput=queue;$('title').oninput=queue;$('editbar').onclick=e=>{let b=e.target.closest('[data-insert]');if(!b)return;let t=$('source');t.setRangeText(b.dataset.insert,t.selectionStart,t.selectionEnd,'end');t.focus();queue()};
 $('accountBtn').onclick=async()=>{if(!currentUser)return;if(!confirm('현재 계정에서 로그아웃할까요?'))return;currentUser='';apiToken='';sessionStorage.removeItem('seed-session-user');sessionStorage.removeItem('seed-api-token');await authenticate();updateList();show(docs['시작하기']?'시작하기':Object.keys(docs)[0]);};$('backupBtn').onclick=backup;$('restoreBtn').onclick=()=>$('restoreFile').click();$('restoreFile').onchange=e=>{if(e.target.files[0])restore(e.target.files[0])};$('themeBtn').onclick=()=>{let t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;localStorage.setItem('seed-theme',t);$('themeBtn').textContent=t==='dark'?'라이트 모드':'다크 모드';applyDarkStyles()};if(localStorage.getItem('seed-theme')==='dark')document.documentElement.dataset.theme='dark';applyDarkStyles();
@@ -365,6 +365,10 @@ async function authenticate(){
  }
  const aclResult=await apiFetch('/api/settings/acl');
  aclState=window.SeedACL.normalize(aclResult.acl||window.SeedACL.fresh());
+ if(serverRole==='admin'||serverRole==='developer'){
+  const directory=await apiFetch('/api/users');
+  for(const account of (directory.users||[]))if(!aclState.users[account.username])aclState.users[account.username]={permissions:[],groups:[],createdAt:account.created_at||new Date().toISOString(),flags:[],contributed:false};
+ }
  if(!aclState.owner&&serverRole==='admin')aclState.owner=currentUser;
  if(!aclState.users[currentUser])aclState.users[currentUser]={permissions:[],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};
  if(serverRole==='admin'||serverRole==='developer'){
@@ -418,23 +422,36 @@ function openAclGroups(){
  };
  draw();
 }
-function openDiscussions(docName){
- const doc=docName||'';if(doc&&!can('discuss',doc)){status('이 문서의 토론 권한이 없습니다.');return}
- if(!window.SeedACL.has(aclState,currentUser,'manage_thread')&&!window.SeedACL.has(aclState,currentUser,'admin')&&!window.SeedACL.has(aclState,currentUser,'developer')){/* 일반 사용자는 토론 참여 권한으로 접근 */}
- aclState.discussions=Array.isArray(aclState.discussions)?aclState.discussions:[];
+async function openDiscussions(docName){
+ const doc=docName||'';
+ if(doc&&!can('discuss',doc)){status('이 문서의 토론 권한이 없습니다.');return}
  current='';editing=false;$('pageTitle').textContent='토론';$('crumbName').textContent='토론';$('pageActions').hidden=true;$('history').hidden=true;$('editor').style.display='none';$('view').hidden=false;
- const draw=(selectedId)=>{
-  const threads=aclState.discussions.filter(t=>!doc||t.doc===doc).slice().sort((a,b)=>(b.updatedAt||b.createdAt||'').localeCompare(a.updatedAt||a.createdAt||''));
-  const selected=threads.find(t=>t.id===selectedId)||null;
-  const list=threads.map(t=>'<button class="docitem '+(selected&&selected.id===t.id?'active':'')+'" data-thread="'+esc(t.id)+'"><b>'+esc(t.title)+'</b><br><small class="text-secondary">'+esc(t.doc||'전체 토론')+' · '+esc(t.author)+' · 댓글 '+(t.posts||[]).length+'</small></button>').join('')||'<p class="text-secondary">아직 토론이 없습니다.</p>';
-  let detail=selected?'<section class="card p-3"><div class="d-flex justify-content-between gap-2 flex-wrap"><div><h3>'+esc(selected.title)+'</h3><div class="text-secondary small">'+esc(selected.doc||'전체 토론')+' · '+esc(selected.author)+' · '+esc(selected.createdAt)+'</div></div><button class="btn btn-sm btn-outline-secondary" id="threadListBack">목록</button></div><div class="wiki-box mt-3">'+esc(selected.posts?.[0]?.text||'')+'</div>'+(selected.posts||[]).slice(1).map(p=>'<div class="border-top mt-3 pt-3"><b>'+esc(p.author)+'</b><small class="text-secondary ms-2">'+esc(p.time)+'</small><p class="mb-0">'+esc(p.text)+'</p></div>').join('')+'<div class="mt-3"><label class="form-label">답글</label><textarea class="form-control" id="threadReply" rows="3" placeholder="토론에 의견을 남기세요."></textarea><button class="btn btn-primary mt-2" id="threadReplySend">답글 등록</button></div></section>':'<section class="card p-3"><h3>새 토론 시작</h3><label class="form-label">대상 문서</label><input class="form-control mb-2" id="threadDoc" value="'+esc(doc)+'" placeholder="문서명 (선택)"><label class="form-label">토론 제목</label><input class="form-control mb-2" id="threadTitle" placeholder="토론 주제"><label class="form-label">첫 의견</label><textarea class="form-control" id="threadFirst" rows="4" placeholder="토론 내용을 작성하세요."></textarea><button class="btn btn-primary mt-2" id="threadCreate">토론 시작</button></section>';
-  $('view').innerHTML='<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"><div><h2>토론</h2><p class="text-secondary mb-0">'+(doc?'문서: '+esc(doc):'전체 토론 목록')+'</p></div><button class="btn btn-outline-secondary" id="discussionHome">대문으로</button></div><div class="row g-3"><div class="col-lg-4"><div class="card p-2"><h3 class="h4 px-2 pt-2">토론 목록</h3>'+list+'</div></div><div class="col-lg-8">'+detail+'</div></div>';
-  $('discussionHome').onclick=()=>show(docs['시작하기']?'시작하기':Object.keys(docs)[0]);
-  $('view').querySelectorAll('[data-thread]').forEach(b=>b.onclick=()=>draw(b.dataset.thread));
-  if(selected){$('threadListBack').onclick=()=>draw('');$('threadReplySend').onclick=async()=>{const textValue=$('threadReply').value.trim();if(!textValue)return;selected.posts.push({author:currentUser,text:textValue,time:new Date().toLocaleString('ko-KR')});selected.updatedAt=new Date().toISOString();await persist();draw(selected.id)}}
-  else{$('threadCreate').onclick=async()=>{try{const title=$('threadTitle').value.trim(),body=$('threadFirst').value.trim(),target=$('threadDoc').value.trim();if(!title||!body)throw Error('토론 제목과 첫 의견을 입력하세요.');if(target&&!can('discuss',target))throw Error('해당 문서의 토론 권한이 없습니다.');const id='th-'+Date.now()+'-'+Math.random().toString(36).slice(2,7),now=new Date().toISOString();aclState.discussions.push({id,doc:target,title,author:currentUser,createdAt:now,updatedAt:now,posts:[{author:currentUser,text:body,time:new Date().toLocaleString('ko-KR')}]});await persist();draw(id);status('토론을 시작했습니다.')}catch(e){status(e.message)}}}
+ const draw=async(selectedId)=>{
+  try{
+   const response=await apiFetch('/api/discussions');
+   const threads=(response.discussions||[]).filter(t=>!doc||t.document_title===doc);
+   const selected=threads.find(t=>t.id===selectedId)||null;
+   const list=threads.map(t=>'<button class="docitem '+(selected&&selected.id===t.id?'active':'')+'" data-thread="'+esc(t.id)+'"><b>'+esc(t.title)+'</b><br><small class="text-secondary">'+esc(t.document_title||'전체 토론')+' · '+esc(t.author)+' · '+esc(t.updated_at||t.created_at||'')+'</small></button>').join('')||'<p class="text-secondary">아직 토론이 없습니다.</p>';
+   let detail='';
+   if(selected){
+    const postResult=await apiFetch('/api/discussions/'+encodeURIComponent(selected.id)+'/posts');
+    const posts=postResult.posts||[];
+    detail='<section class="card p-3"><div class="d-flex justify-content-between gap-2 flex-wrap"><div><h3>'+esc(selected.title)+'</h3><div class="text-secondary small">'+esc(selected.document_title||'전체 토론')+' · '+esc(selected.author)+' · '+esc(selected.created_at||'')+'</div></div><button class="btn btn-sm btn-outline-secondary" id="threadListBack">목록</button></div>'+(posts||[]).map(p=>'<div class="border-top mt-3 pt-3"><b>'+esc(p.author)+'</b><small class="text-secondary ms-2">'+esc(p.created_at||'')+'</small><p class="mb-0">'+esc(p.content)+'</p></div>').join('')+'<div class="mt-3"><label class="form-label">답글</label><textarea class="form-control" id="threadReply" rows="3" placeholder="토론에 의견을 남기세요."></textarea><button class="btn btn-primary mt-2" id="threadReplySend">답글 등록</button></div></section>';
+   }else{
+    detail='<section class="card p-3"><h3>새 토론 시작</h3><label class="form-label">대상 문서</label><input class="form-control mb-2" id="threadDoc" value="'+esc(doc)+'" placeholder="문서명 (선택)"><label class="form-label">토론 제목</label><input class="form-control mb-2" id="threadTitle" placeholder="토론 주제"><label class="form-label">첫 의견</label><textarea class="form-control" id="threadFirst" rows="4" placeholder="토론 내용을 작성하세요."></textarea><button class="btn btn-primary mt-2" id="threadCreate">토론 시작</button></section>';
+   }
+   $('view').innerHTML='<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3"><div><h2>토론</h2><p class="text-secondary mb-0">'+(doc?'문서: '+esc(doc):'전체 토론 목록')+'</p></div><button class="btn btn-outline-secondary" id="discussionHome">대문으로</button></div><div class="row g-3"><div class="col-lg-4"><div class="card p-2"><h3 class="h4 px-2 pt-2">토론 목록</h3>'+list+'</div></div><div class="col-lg-8">'+detail+'</div></div>';
+   $('discussionHome').onclick=()=>show(docs['시작하기']?'시작하기':Object.keys(docs)[0]);
+   $('view').querySelectorAll('[data-thread]').forEach(button=>button.onclick=()=>draw(button.dataset.thread));
+   if(selected){
+    $('threadListBack').onclick=()=>draw('');
+    $('threadReplySend').onclick=async()=>{try{const content=$('threadReply').value.trim();if(!content)return;await apiFetch('/api/discussions/'+encodeURIComponent(selected.id)+'/posts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})});await draw(selected.id)}catch(e){status(e.message)}};
+   }else{
+    $('threadCreate').onclick=async()=>{try{const title=$('threadTitle').value.trim(),content=$('threadFirst').value.trim(),target=$('threadDoc').value.trim();if(!title||!content)throw Error('토론 제목과 첫 의견을 입력하세요.');if(target&&!can('discuss',target))throw Error('해당 문서의 토론 권한이 없습니다.');const result=await apiFetch('/api/discussions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,documentTitle:target||null,content})});await draw(result.id);status('서버에 토론을 저장했습니다.')}catch(e){status(e.message)}};
+   }
+  }catch(e){status('토론을 불러오지 못했습니다: '+e.message)}
  };
- draw('');
+ await draw('');
 }
 function changeGrant(enabled){try{let target=$('grantTarget').value.trim(),perm=$('grantPermission').value;if(!target)throw Error('사용자명을 입력하세요.');window.SeedACL.grant(aclState,currentUser,target,perm,enabled);persist().then(()=>{status('권한 '+(enabled?'부여':'회수')+' 완료');openPermissions()})}catch(e){status(e.message)}}
 function openDocAcl(){
