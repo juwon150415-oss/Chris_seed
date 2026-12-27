@@ -148,9 +148,8 @@ function put(k,v){return new Promise((ok,no)=>{let tx=db.transaction(STORE,'read
 async function encrypt(){let iv=crypto.getRandomValues(new Uint8Array(12)),plain=new TextEncoder().encode(JSON.stringify({version:4,documents:docs,acl:aclState})),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain),out=new Uint8Array(17+cipher.byteLength);out.set([83,69,69,68,1],0);out.set(iv,5);out.set(new Uint8Array(cipher),17);return out}
 async function decrypt(value){let a=value instanceof ArrayBuffer?new Uint8Array(value):new Uint8Array(value);if(a.length<34||a[0]!==83||a[1]!==69||a[2]!==69||a[3]!==68)throw Error('바이너리 형식 오류');let plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(5,17)},key,a.slice(17)),o=JSON.parse(new TextDecoder().decode(plain)),out={};aclState=window.SeedACL.normalize(o.acl||window.SeedACL.fresh());for(let [n,v] of Object.entries(o.documents||{}))if(v&&typeof v.text==='string')out[n]={text:v.text,history:Array.isArray(v.history)?v.history.slice(0,30):[],updatedAt:v.updatedAt,summary:v.summary};return out}
 async function persist(){
- if(serverRole==='admin'||serverRole==='developer'){
-  await apiFetch('/api/settings/acl',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({acl:aclState})});
- }
+ if(!apiToken)throw Error('로그인이 필요합니다.');
+ await apiFetch('/api/settings/acl',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({acl:aclState})});
 }
 async function init(){
  if(!localStorage.getItem('seed-server-migration-choice-v1')){
