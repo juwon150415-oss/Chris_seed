@@ -265,6 +265,7 @@ async function commit(n,text,stay){
  if(!n||n.length>120)throw Error('문서 제목을 입력해 주세요.');
  if(n.includes(':')&&!['사용자','파일','틀','위키','분류','토론'].includes(nsOf(n)))throw Error('허용되지 않는 네임스페이스입니다.');
  const old=docs[n]||docs[current]||{history:[]},summary=$('summary').value.trim();
+ if(!can(action==='move'?'move':(docs[n]?'edit':'create'),action==='move'?current:n))throw Error('이 작업을 수행할 권한이 없습니다.');
  const expected=docs[n]?.serverRevision||0;
  await apiFetch('/api/documents/'+encodeURIComponent(n),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:text,summary,expectedRevision:expected})});
  if(current&&current!==n&&docs[current]){
