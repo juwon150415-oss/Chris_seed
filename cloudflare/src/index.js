@@ -62,11 +62,19 @@ async function route(request, env) {
     if (!env.ADMIN_SETUP_TOKEN) return fail("관리자 초기 설정 토큰이 서버에 설정되지 않았습니다.", 503);
     const data = await body(request);
     if (!data || data.setupToken !== env.ADMIN_SETUP_TOKEN) return fail("초기 설정 토큰이 올바르지 않습니다.", 403);
-    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first();
-    if (count.n !== 0) return fail("이미 계정이 생성되어 초기 설정을 사용할 수 없습니다.", 409);
     if (typeof data.password !== "string" || data.password.length < 12) return fail("관리자 비밀번호는 12자 이상이어야 합니다.");
+    const admins = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role IN ('admin','developer') AND disabled=0").first();
+    if (admins.n !== 0) return fail("최고 관리자 계정이 이미 설정되어 있습니다.", 409);
     const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
     const hash = await passwordHash(data.password, salt);
+    const existing = await env.DB.prepare("SELECT id FROM users WHERE username='관리자' COLLATE NOCASE").first();
+    if (existing) {
+      await env.DB.batch([
+        env.DB.prepare("UPDATE users SET password_salt=?,password_hash=?,role='admin',disabled=0 WHERE id=?").bind(salt, hash, existing.id),
+        env.DB.prepare("DELETE FROM sessions WHERE user_id=?").bind(existing.id)
+      ]);
+      return json({ ok: true, message: "기존 관리자 계정을 서버 최고 관리자로 전환했습니다. 초기 설정 토큰은 폐기하세요." });
+    }
     await env.DB.prepare("INSERT INTO users(id,username,password_salt,password_hash,role) VALUES(?,?,?,?, 'admin')")
       .bind(id(), "관리자", salt, hash).run();
     return json({ ok: true, message: "관리자 계정이 생성되었습니다. 초기 설정 토큰은 폐기하세요." }, 201);
@@ -76,8 +84,8 @@ async function route(request, env) {
     const data = await body(request);
     if (!data || !/^[가-힣A-Za-z0-9._-]{2,20}$/.test(data.username || "") || typeof data.password !== "string" || data.password.length < 8)
       return fail("아이디 형식 또는 비밀번호(8자 이상)를 확인해 주세요.");
-    if ((await env.DB.prepare("SELECT COUNT(*) AS n FROM users").first()).n >= 1 && data.username.toLowerCase() === "관리자")
-      return fail("관리자 계정은 별도 초기 설정으로 생성해야 합니다.", 403);
+    if (data.username.toLowerCase() === "관리자")
+      return fail("관리자 계정은 별도 최고 관리자 초기 설정으로 생성해야 합니다.", 403);
     const salt = b64(crypto.getRandomValues(new Uint8Array(16))), hash = await passwordHash(data.password, salt);
     try {
       await env.DB.prepare("INSERT INTO users(id,username,password_salt,password_hash) VALUES(?,?,?,?)")
@@ -106,11 +114,34 @@ async function route(request, env) {
   const user = await requireUser(request, env);
   if (!user) return fail("로그인이 필요합니다.", 401);
 
+  if (path === "/api/settings/acl" && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT setting_value FROM wiki_settings WHERE setting_key='acl'").first();
+    return json({ acl: row ? JSON.parse(row.setting_value) : null });
+  }
+  if (path === "/api/settings/acl" && request.method === "PUT") {
+    if (!['admin','developer'].includes(user.role)) return fail("ACL 설정은 최고 관리자만 변경할 수 있습니다.", 403);
+    const data = await body(request);
+    if (!data || !data.acl || typeof data.acl !== "object") return fail("ACL 데이터가 올바르지 않습니다.");
+    await env.DB.prepare("INSERT INTO wiki_settings(setting_key,setting_value,updated_at) VALUES('acl',?,CURRENT_TIMESTAMP) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP")
+      .bind(JSON.stringify(data.acl)).run();
+    return json({ ok: true });
+  }
+
+  if (path === "/api/auth/me/unused") return fail("요청한 API를 찾을 수 없습니다.", 404);
+  if (!user) return fail("로그인이 필요합니다.", 401);
+
   if (path === "/api/documents" && request.method === "GET") {
     const q = (url.searchParams.get("q") || "").slice(0, 100);
-    const rows = await env.DB.prepare("SELECT title,namespace,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 100")
+    const rows = await env.DB.prepare("SELECT title,namespace,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 1000")
       .bind(`%${q}%`).all();
     return json({ documents: rows.results || [] });
+  }
+  const revisionMatch = path.match(/^\/api\/documents\/(.+)\/revisions$/);
+  if (revisionMatch && request.method === "GET") {
+    const title = decodeURIComponent(revisionMatch[1]).slice(0, 200);
+    if (!(await allowed(env, user, title, "history"))) return fail("문서 역사를 열람할 권한이 없습니다.", 403);
+    const rows = await env.DB.prepare("SELECT r.revision,r.summary,r.created_at,u.username AS editor FROM revisions r JOIN users u ON u.id=r.editor_id WHERE r.title=? ORDER BY r.revision DESC LIMIT 100").bind(title).all();
+    return json({ revisions: rows.results || [] });
   }
   if (path.startsWith("/api/documents/")) {
     const title = decodeURIComponent(path.slice("/api/documents/".length)).slice(0, 200);
@@ -124,7 +155,9 @@ async function route(request, env) {
       if (!(await allowed(env, user, title, "edit"))) return fail("문서를 편집할 권한이 없습니다.", 403);
       const data = await body(request);
       if (!data || typeof data.content !== "string" || data.content.length > 500000) return fail("문서 내용이 없거나 너무 깁니다.");
-      const old = await env.DB.prepare("SELECT revision,created_by FROM documents WHERE title=?").bind(title).first();
+      const old = await env.DB.prepare("SELECT revision,created_by,content FROM documents WHERE title=?").bind(title).first();
+      if (data.expectedRevision !== undefined && Number(data.expectedRevision) !== (old?.revision || 0))
+        return json({ error: "문서가 다른 기기에서 먼저 수정되었습니다. 최신 문서를 다시 불러와 주세요.", conflict: true, currentRevision: old?.revision || 0 }, 409);
       const revision = (old?.revision || 0) + 1;
       await env.DB.batch([
         env.DB.prepare(`INSERT INTO documents(title,namespace,content,created_by,updated_by,revision)
@@ -134,6 +167,16 @@ async function route(request, env) {
           .bind(title, revision, data.content, String(data.summary || "").slice(0, 200), user.id)
       ]);
       return json({ ok: true, revision });
+    }
+    if (request.method === "DELETE") {
+      if (!(await allowed(env, user, title, "delete"))) return fail("문서를 삭제할 권한이 없습니다.", 403);
+      const existing = await env.DB.prepare("SELECT title FROM documents WHERE title=?").bind(title).first();
+      if (!existing) return fail("문서를 찾을 수 없습니다.", 404);
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM revisions WHERE title=?").bind(title),
+        env.DB.prepare("DELETE FROM documents WHERE title=?").bind(title)
+      ]);
+      return json({ ok: true });
     }
   }
 
