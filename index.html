@@ -127,14 +127,14 @@ input:focus,textarea:focus,select:focus{border-color:#83b0d2;box-shadow:0 0 0 2p
 <div class="wrap"><aside class="side"><h3>문서 검색</h3><input id="search" placeholder="문서명 검색..." autocomplete="off"><div class="sidebtns"><button id="newBtn">＋ 새 문서</button><button id="sortBtn">가나다순</button></div><select id="namespaceFilter"><option value="">모든 네임스페이스</option><option>일반</option><option>토론</option><option>사용자</option><option>파일</option><option>분류</option><option>틀</option><option>위키</option></select><div class="doclist" id="doclist"></div><div class="sideinfo"><b>저장 상태</b><div id="vaultState">암호화 저장 준비 중…</div><div style="margin-top:8px">AES-256-GCM · IndexedDB · 바이너리</div></div></aside>
 <main class="content"><div class="crumb">The Seed Engine / <span id="crumbName">대문</span></div><h1 class="pagetitle" id="pageTitle">The Seed Engine</h1><div class="pageactions" id="pageActions"><button id="editBtn" class="primary">편집</button><button id="deleteBtn" class="danger">삭제</button><button id="historyBtn">역사</button><button id="talkBtn">토론</button><button id="moveBtn">이동</button><button id="uploadBtn">파일 올리기</button><button id="aclBtn">ACL</button><input id="uploadFile" type="file" hidden></div><article id="view" class="wiki"></article>
 <section class="editor" id="editor"><input id="title" placeholder="문서 제목"><input id="summary" placeholder="편집 요약 (선택 사항)" style="margin-top:8px"><div class="editbar" id="editbar"><button data-insert="'''굵게'''">굵게</button><button data-insert="''기울임''">기울임</button><button data-insert="__밑줄__">밑줄</button><button data-insert="~~취소선~~">취소선</button><button data-insert="== 문단 제목 ==">문단</button><button data-insert="[[문서명|표시명]]">링크</button><button data-insert="[* 각주 내용]">각주</button><button data-insert="[include(틀:이름)]">틀</button><button data-insert="|| 셀 1 || 셀 2 ||">표</button><button data-insert="{{{#!wiki style=&quot;text-align:center&quot;\n내용\n}}}">박스</button><button data-insert="{{{#!folding 펼치기\n접힌 내용\n}}}">접기</button><button data-insert="{{{#!wiki style=&quot;border:1px solid #f39800;padding:12px;border-radius:6px;&quot;\n내용\n}}}">위키 박스</button><button data-insert="{{{#!dark-style\n내용\n}}}">어두운 박스</button><button data-insert="{{{#!syntax js\nconsole.log(&quot;Hello&quot;);\n}}}">코드</button><button data-insert="{{{#ff0000|bg=#fff0f0|size=18px 강조 문구}}}">스타일</button><button data-insert="[ruby(한자,かんじ)]">루비</button><button data-insert="[date]">날짜</button><button data-insert="[dday(2027-01-01)]">D-day</button><button data-insert="[목차]">목차</button><button data-insert="----">수평선</button><button data-insert=&quot;&gt; 인용문&quot;>인용</button></div><textarea id="source" spellcheck="false" placeholder="알파위키식 나무마크 문법으로 작성하세요."></textarea><div class="pageactions"><button class="primary" id="saveBtn">저장</button><button id="cancelBtn">취소</button><button id="previewBtn">미리보기</button></div><div class="status" id="autosave"></div></section><div class="status" id="status" role="status" aria-live="polite"></div><section class="history" id="history" hidden><b>수정 기록</b><div id="historyList"></div></section></main></div>
-<footer class="footer">The Seed Engine · Alpha-style markup practice engine · 로컬 자동 암호화 저장</footer>
+<footer class="footer">The Seed Engine · 서버 직접 저장 · 모든 기기에서 동일한 문서</footer>
 <script src="namumark.js"></script><script src="acl.js"></script><script src="namumark-wasm-adapter.js"></script>
 <script>
 (()=>{'use strict';
 const DB='seed-engine-vault',STORE='vault',DATA='documents',KEYID='crypto-key',LEGACY=['seed-engine-v20','seed-engine-v14'], $=id=>document.getElementById(id);
-let docs={},current='',editing=false,dirty=false,timer=0,reverse=false,key=null,db=null,footnotes=[],headings=[],aclState=window.SeedACL.fresh(),currentUser=sessionStorage.getItem('seed-session-user')||'',accounts={};
+let docs={},legacyDocs={},current='',editing=false,dirty=false,timer=0,reverse=false,key=null,db=null,footnotes=[],headings=[],aclState=window.SeedACL.fresh(),currentUser=sessionStorage.getItem('seed-session-user')||'',accounts={},serverRole='member';
 const ROOT_USER='관리자';
-let apiBase=localStorage.getItem('seed-api-url')||'',apiToken=sessionStorage.getItem('seed-api-token')||'';
+let apiBase='https://chris-seed-api.juwon150415.workers.dev',apiToken=sessionStorage.getItem('seed-api-token')||'';
 const starter={
 '시작하기':"# 환영합니다!\nThe Seed Engine은 개인용 위키 엔진입니다.\n\n[목차]\n\n== 나무마크 문법 ==\n'''굵은 글씨'''와 ''기울임'', __밑줄__, ~~취소선~~을 사용할 수 있습니다.\n\n{{{#red 빨간 글씨}}} / {{{+2 큰 글씨}}}\n\n[[문법 도움말|문법 도움말 보기]]\n\n== 틀 ==\n[include(틀:공지, 제목=안내, 내용=틀 매개변수도 작동합니다.)]\n\n== 표 ==\n|| 이름 || 설명 ||\n|| The Seed || 개인 위키 ||\n\n== 각주 ==\n나무마크 문법을 연습해 보세요.[* 이 문장은 각주 예시입니다.]\n[각주]",
 '문법 도움말':"= 기본 문법 =\n== 텍스트 서식 ==\n'''굵게'''\n''기울임''\n__밑줄__\n~~취소선~~\n^^위첨자^^\n아래첨자 ,,아래,,\n{{{#ff0000 빨간색}}}\n{{{+2 크게}}} {{{-1 작게}}}\n{{{[[링크 문법 무시]]}}}\n\n== 문단과 목록 ==\n* 글머리 목록\n** 하위 목록\n1. 번호 목록\n1. 다음 번호\n> 인용문\n\n== 링크 및 매크로 ==\n[[시작하기]]\n[[시작하기|다른 표시 문구]]\n[https://www.alphawiki.org 알파위키]\n[목차]\n[* 각주 내용]\n[각주]\n[br]\n[include(틀:공지, 제목=제목, 내용=내용)]\n\n== 표 ==\n|| 셀 1 || 셀 2 ||\n|| 셀 3 || 셀 4 ||\n\n== 코드 ==\n{{{\nconsole.log('Hello Wiki');\n}}}\n\n== 참고 ==\n알파위키 문법을 참고한 호환 구현이며 전체 문법과 완전히 같지는 않습니다.",
@@ -147,8 +147,23 @@ function get(k){return new Promise((ok,no)=>{let r=db.transaction(STORE,'readonl
 function put(k,v){return new Promise((ok,no)=>{let tx=db.transaction(STORE,'readwrite');tx.objectStore(STORE).put(v,k);tx.oncomplete=()=>ok();tx.onerror=()=>no(tx.error)})}
 async function encrypt(){let iv=crypto.getRandomValues(new Uint8Array(12)),plain=new TextEncoder().encode(JSON.stringify({version:4,documents:docs,acl:aclState})),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,plain),out=new Uint8Array(17+cipher.byteLength);out.set([83,69,69,68,1],0);out.set(iv,5);out.set(new Uint8Array(cipher),17);return out}
 async function decrypt(value){let a=value instanceof ArrayBuffer?new Uint8Array(value):new Uint8Array(value);if(a.length<34||a[0]!==83||a[1]!==69||a[2]!==69||a[3]!==68)throw Error('바이너리 형식 오류');let plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:a.slice(5,17)},key,a.slice(17)),o=JSON.parse(new TextDecoder().decode(plain)),out={};aclState=window.SeedACL.normalize(o.acl||window.SeedACL.fresh());for(let [n,v] of Object.entries(o.documents||{}))if(v&&typeof v.text==='string')out[n]={text:v.text,history:Array.isArray(v.history)?v.history.slice(0,30):[],updatedAt:v.updatedAt,summary:v.summary};return out}
-async function persist(){await put(DATA,await encrypt());$('vaultState').textContent='🔒 암호화 저장 완료 · '+new Date().toLocaleTimeString('ko-KR')}
-async function init(){if(!crypto.subtle||!indexedDB)throw Error('Web Crypto 또는 IndexedDB 미지원');db=await openDB();key=await get(KEYID);if(!key){key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await put(KEYID,key)}let bin=await get(DATA);if(bin)docs=await decrypt(bin);else{for(let k of LEGACY){try{let o=JSON.parse(localStorage.getItem(k)||'null');if(o&&Object.keys(o).length){for(let [n,v] of Object.entries(o))if(typeof v==='string')docs[n]={text:v,history:[]};else if(v&&typeof v.text==='string')docs[n]={text:v.text,history:v.history||[]};break}}catch(e){}}if(!Object.keys(docs).length)for(let [n,t] of Object.entries(starter))docs[n]={text:t,history:[]};aclState=window.SeedACL.fresh();aclState.owner=currentUser;aclState.users[currentUser]={permissions:['developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};window.SeedACL.logs;await persist();LEGACY.forEach(k=>localStorage.removeItem(k))}if(!aclState.owner)aclState.owner=ROOT_USER;aclState.users[ROOT_USER]=aclState.users[ROOT_USER]||{permissions:[],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};aclState.users[ROOT_USER].permissions=[...new Set([...(aclState.users[ROOT_USER].permissions||[]),'developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'])];if(!aclState.users[currentUser]&&currentUser)aclState.users[currentUser]={permissions:[],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};if(!docs['사용자:관리자'])docs['사용자:관리자']={text:'== 관리자 ==\\n이 위키의 최고 관리자 계정입니다.\\n',history:[]};await persist();await (window.SeedNamumarkWasmReady||Promise.resolve(null));$('vaultState').textContent='🔒 AES-256-GCM · '+esc(currentUser)+' · '+(window.SeedNamumarkWasm?'Namumark WASM '+esc(window.SeedNamumarkWasm.version):'JS 호환 파서')}
+async function persist(){
+ if(serverRole==='admin'||serverRole==='developer'){
+  await apiFetch('/api/settings/acl',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({acl:aclState})});
+ }
+}
+async function init(){
+ if(!crypto.subtle||!indexedDB)throw Error('HTTPS 환경에서 Web Crypto와 IndexedDB가 필요합니다.');
+ try{
+  db=await openDB();key=await get(KEYID);
+  if(key){const bin=await get(DATA);if(bin)legacyDocs=await decrypt(bin)}
+ }catch(e){console.warn('기존 로컬 자료를 읽지 못했습니다.',e)}
+ for(const k of LEGACY){
+  try{const o=JSON.parse(localStorage.getItem(k)||'null');if(o&&typeof o==='object')for(const [n,v] of Object.entries(o))if(!legacyDocs[n])legacyDocs[n]=typeof v==='string'?{text:v,history:[]}:(v&&typeof v.text==='string'?{text:v.text,history:v.history||[]}:null)}catch(e){}
+ }
+ docs={};aclState=window.SeedACL.fresh();
+ $('vaultState').textContent='서버 연결 준비 중…';
+}
 function scanDelimited(s,start,open,close){
  let depth=1,q='',esc=false;
  for(let i=start+open.length;i<s.length;i++){
@@ -226,41 +241,73 @@ function nsOf(n){const i=n.indexOf(':');return i<0?'일반':n.slice(0,i)}
 function can(action,doc){return window.SeedACL.can(aclState,currentUser,action,doc)}
 function updateList(){let q=$('search').value.toLocaleLowerCase(),ns=$('namespaceFilter').value,a=Object.keys(docs).filter(n=>can('read',n)&&(!ns||(ns==='일반'?nsOf(n)==='일반':nsOf(n)===ns))&&n.toLocaleLowerCase().includes(q)).sort((x,y)=>x.localeCompare(y,'ko'));if(reverse)a.reverse();$('doclist').innerHTML=a.map(n=>'<button class="docitem '+(n===current?'active':'')+'" data-doc="'+esc(n)+'">'+esc(n)+'</button>').join('')||'<p>문서가 없습니다.</p>'}
 function renderDoc(n){if(n.startsWith('분류:')){const cat=n.slice(3),items=Object.entries(docs).filter(([k,v])=>can('read',k)&&(v.text.includes('[[분류:'+cat+']]')||v.text.includes('[[분류:'+cat+'|')));return '<h2>'+esc(cat)+'</h2><p>이 분류에 속한 문서</p><ul>'+items.map(([k])=>'<li><a href="#" data-doc="'+esc(k)+'">'+esc(k)+'</a></li>').join('')+'</ul>'}const t=docs[n].text;if(t.startsWith('__SEED_FILE_REMOTE__:')){try{const f=JSON.parse(t.slice(21));const url=String(f.url||'');if(!url.startsWith('https://raw.githubusercontent.com/juwon150415-oss/Chris_seed-files/'))throw Error('허용되지 않은 파일 주소');let h='<div class="file-card"><b>'+esc(f.name)+'</b><p>'+esc(f.type)+' · '+Number(f.size||0)+' bytes</p>';if(f.type.startsWith('image/'))h+='<img src="'+esc(url)+'" alt="'+esc(f.name)+'" loading="lazy">';else if(f.type==='application/pdf')h+='<p><a target="_blank" rel="noopener" href="'+esc(url)+'">PDF 열기</a></p>';return h+'<p><a download="'+esc(f.name)+'" target="_blank" rel="noopener" href="'+esc(url)+'">파일 다운로드</a></p><small>Chris_seed-files에 저장됨</small></div>'}catch(e){return '<div class="alert alert-danger">원격 첨부파일 정보를 읽을 수 없습니다.</div>'}}if(t.startsWith('__SEED_FILE__:')){try{const f=JSON.parse(t.slice(14));let h='<div class="file-card"><b>'+esc(f.name)+'</b><p>'+esc(f.type)+' · '+f.size+' bytes</p>';if(f.type.startsWith('image/'))h+='<img src="'+f.data+'" alt="'+esc(f.name)+'">';else if(f.type.startsWith('audio/'))h+='<audio controls src="'+f.data+'"></audio>';else if(f.type.startsWith('video/'))h+='<video controls src="'+f.data+'"></video>';return h+'<p><a download="'+esc(f.name)+'" href="'+f.data+'">파일 다운로드</a></p></div>'}catch(e){return '<p>파일 데이터 오류</p>'}}let visible=t.replace(/^\[\[분류:[^\]]+\]\]\s*$/gm,''),h=render(visible),c=[...t.matchAll(/\[\[분류:([^\]|]+)(?:\|[^\]]*)?\]\]/g)].map(x=>x[1]);if(c.length)h+='<div class="category-list">분류: '+c.map(x=>'<a href="#" data-doc="분류:'+esc(x)+'">'+esc(x)+'</a>').join('')+'</div>';return h}
-function show(n){if(!docs[n]&&!n.startsWith('분류:'))return;if(!can('read',n)){status('이 문서를 읽을 권한이 없습니다.');$('view').innerHTML='<div class="alert alert-danger">접근이 거부되었습니다. 문서 ACL을 확인하세요.</div>';$('view').hidden=false;$('editor').style.display='none';return}current=n;editing=false;dirty=false;$('pageTitle').textContent=n;$('crumbName').textContent=n;$('view').innerHTML=renderDoc(n);applyDarkStyles();$('view').hidden=false;$('editor').style.display='none';$('pageActions').hidden=n.startsWith('분류:');$('history').hidden=true;updateList();status('문서를 열었습니다.')}
+async function show(n){
+ if(!n)return;
+ try{
+  const result=await apiFetch('/api/documents/'+encodeURIComponent(n));
+  const d=result.document;
+  docs[n]={...(docs[n]||{}),text:d.content,updatedAt:d.updated_at||'',serverRevision:d.revision||0};
+ }catch(e){
+  if(!n.startsWith('분류:')){status('서버에서 문서를 불러오지 못했습니다: '+e.message);return}
+ }
+ if(!docs[n]&&!n.startsWith('분류:'))return;
+ if(!can('read',n)){status('이 문서를 읽을 권한이 없습니다.');$('view').innerHTML='<div class="alert alert-danger">접근이 거부되었습니다. 문서 ACL을 확인하세요.</div>';$('view').hidden=false;$('editor').style.display='none';return}
+ current=n;editing=false;dirty=false;$('pageTitle').textContent=n;$('crumbName').textContent=n;$('view').innerHTML=renderDoc(n);applyDarkStyles();$('view').hidden=false;$('editor').style.display='none';$('pageActions').hidden=n.startsWith('분류:');$('history').hidden=true;updateList();status('서버에서 문서를 열었습니다.')
+}
 function edit(fresh){let target=fresh?'':current;if(!can(fresh?'create':'edit',target)){status('편집 권한이 없습니다.');return}editing=true;$('editor').style.display='block';$('view').hidden=true;$('pageActions').hidden=true;$('title').value=fresh?'':current;$('summary').value='';$('source').value=fresh?'':(docs[current]?.text||'');$('autosave').textContent='입력 후 자동으로 암호화 저장됩니다.'}
 function queue(){dirty=true;$('autosave').textContent='변경 감지 · 자동 저장 대기';clearTimeout(timer);timer=setTimeout(autoSave,700)}
-async function commit(n,text,stay){let action=docs[n]?'edit':'create';if(current&&current!==n&&docs[current])action='move';if(!can(action,action==='move'?current:n))throw Error('이 작업을 수행할 권한이 없습니다.');if(!n||n.length>120)throw Error('문서 제목을 입력해 주세요.');if(n.includes(':')&&!['사용자','파일','틀','위키','분류','토론'].includes(nsOf(n)))throw Error('허용되지 않는 네임스페이스입니다.');let old=docs[n]||docs[current]||{history:[]},summary=$('summary').value.trim();if(old.text!==undefined&&old.text!==text){old.history=old.history||[];old.history.unshift({text:old.text,date:new Date().toLocaleString('ko-KR'),summary:old.summary||''});old.history=old.history.slice(0,50)}if(current&&current!==n&&docs[current])delete docs[current];docs[n]={text,history:old.history||[],updatedAt:new Date().toISOString(),summary};if(aclState.users[currentUser])aclState.users[currentUser].contributed=true;current=n;await persist();if(apiToken){await apiFetch('/api/documents/'+encodeURIComponent(n),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:text,summary})})}dirty=false;updateList();if(stay){$('pageTitle').textContent=n;$('crumbName').textContent=n;$('view').innerHTML=renderDoc(n);applyDarkStyles()}else show(n)}
+async function commit(n,text,stay){
+ let action=docs[n]?'edit':'create';
+ if(current&&current!==n&&docs[current])action='move';
+ if(!n||n.length>120)throw Error('문서 제목을 입력해 주세요.');
+ if(n.includes(':')&&!['사용자','파일','틀','위키','분류','토론'].includes(nsOf(n)))throw Error('허용되지 않는 네임스페이스입니다.');
+ const old=docs[n]||docs[current]||{history:[]},summary=$('summary').value.trim();
+ const expected=docs[n]?.serverRevision||0;
+ await apiFetch('/api/documents/'+encodeURIComponent(n),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:text,summary,expectedRevision:expected})});
+ if(current&&current!==n&&docs[current]){
+  await apiFetch('/api/documents/'+encodeURIComponent(current),{method:'DELETE'});
+  delete docs[current];
+ }
+ const meta=await apiFetch('/api/documents/'+encodeURIComponent(n));
+ docs[n]={text,history:old.history||[],updatedAt:meta.document?.updated_at||new Date().toISOString(),summary,serverRevision:meta.document?.revision||expected+1};
+ current=n;dirty=false;updateList();
+ if(stay){$('pageTitle').textContent=n;$('crumbName').textContent=n;$('view').innerHTML=renderDoc(n);applyDarkStyles()}else await show(n);
+}
 async function autoSave(){if(!dirty)return;let n=$('title').value.trim();if(!n){$('autosave').textContent='문서 제목을 입력하면 자동 저장됩니다.';return}try{await commit(n,$('source').value,true);$('autosave').textContent='🔒 자동 저장 완료 · '+new Date().toLocaleTimeString('ko-KR')}catch(e){$('autosave').textContent='자동 저장 실패: '+e.message}}
-function history(){let h=docs[current]?.history||[];$('history').hidden=false;$('historyList').innerHTML=h.length?h.map((v,i)=>'<div class="historyrow"><span>'+esc(v.date||'이전 버전')+' · '+esc(v.summary||'편집 요약 없음')+'</span><button data-rev="'+i+'">복원</button></div>').join(''):'<p>수정 기록이 없습니다.</p>'}
+async function history(){
+ const result=await apiFetch('/api/documents/'+encodeURIComponent(current)+'/revisions');
+ const h=(result.revisions||[]).map(v=>({text:v.content,date:v.created_at,summary:v.summary,revision:v.revision}));
+ docs[current].history=h;
+ $('history').hidden=false;
+ $('historyList').innerHTML=h.length?h.map((v,i)=>'<div class="historyrow"><span>r'+v.revision+' · '+esc(v.date||'')+' · '+esc(v.summary||'편집 요약 없음')+'</span><button data-rev="'+i+'">복원</button></div>').join(''):'<p>수정 기록이 없습니다.</p>';
+}
 async function backup(){try{if(!window.SeedACL.has(aclState,currentUser,'admin')&&!window.SeedACL.has(aclState,currentUser,'developer'))throw Error('백업에는 admin 권한이 필요합니다.');let b=await get(DATA);if(!b)throw Error('데이터 없음');let u=URL.createObjectURL(new Blob([b],{type:'application/octet-stream'})),a=document.createElement('a');a.href=u;a.download='the-seed-encrypted.seed';a.click();setTimeout(()=>URL.revokeObjectURL(u),1200);status('암호화 바이너리 백업 완료. 현재 브라우저의 키가 있어야 복원할 수 있습니다.')}catch(e){status('백업 실패: '+e.message)}}
 async function restore(file){try{if(!window.SeedACL.has(aclState,currentUser,'admin')&&!window.SeedACL.has(aclState,currentUser,'developer'))throw Error('백업 복원에는 admin 권한이 필요합니다.');let imported=await decrypt(await file.arrayBuffer());if(!confirm(Object.keys(imported).length+'개 문서를 복원할까요? 같은 이름은 덮어씁니다.'))return;docs={...docs,...imported};await persist();updateList();let n=Object.keys(imported)[0];if(n)show(n);status('복원 완료')}catch(e){status('복원 실패: 현재 브라우저 키로 암호화한 파일인지 확인하세요.')}finally{$('restoreFile').value=''}}
 $('newBtn').onclick=()=>{if(!can('create','')){status('문서 생성 권한이 없습니다.');return}current='';edit(true)};$('editBtn').onclick=()=>edit(false);$('saveBtn').onclick=async()=>{try{await commit($('title').value.trim(),$('source').value,false);status('저장 완료')}catch(e){status(e.message)}};$('cancelBtn').onclick=()=>{if(dirty&&!confirm('저장하지 않은 변경 사항을 버릴까요?'))return;if(current)show(current);else{$('editor').style.display='none';$('view').hidden=false;$('pageActions').hidden=false}};$('previewBtn').onclick=()=>{$('view').innerHTML=render($('source').value);applyDarkStyles();$('view').hidden=false;$('editor').style.display='none';$('pageActions').hidden=true};
-$('deleteBtn').onclick=async()=>{if(!can('delete',current)){status('삭제 권한이 없습니다.');return}if(!current||!confirm('문서 "'+current+'"를 삭제할까요?'))return;delete docs[current];await persist();current='';updateList();$('pageTitle').textContent='대문';$('view').innerHTML='<p>문서를 선택하거나 새로 만들어 주세요.</p>';status('삭제 완료')};$('historyBtn').onclick=()=>{if(!can('history',current)){status('역사 열람 권한이 없습니다.');return}history()};$('moveBtn').onclick=()=>{if(!can('move',current)){status('이동 권한이 없습니다.');return}if(!current||!docs[current])return;const n=prompt('새 문서 제목',current);if(n&&n!==current)commit(n,docs[current].text,false).then(()=>status('문서를 이동했습니다.'))};$('talkBtn').onclick=()=>openDiscussions(current);$('navTalk').onclick=e=>{e.preventDefault();openDiscussions('')};$('navFiles').onclick=e=>{e.preventDefault();$('namespaceFilter').value='파일';updateList()};$('navPermissions').onclick=e=>{e.preventDefault();openPermissions()};$('aclBtn').onclick=openDocAcl;async function remoteLogin(){
- if(!apiBase){apiBase=(prompt('Cloudflare Worker API 주소를 입력하세요. 예: https://chris-seed-api.juwon150415.workers.dev','')||'').trim();while(apiBase.endsWith('/'))apiBase=apiBase.slice(0,-1);if(!apiBase)return false;if(!apiBase.startsWith('https://'))throw Error('HTTPS API 주소를 입력하세요.');localStorage.setItem('seed-api-url',apiBase)}
- if(apiToken){try{await apiFetch('/api/auth/me');return true}catch(e){apiToken='';sessionStorage.removeItem('seed-api-token')}}
- const username=currentUser;
- if(!username)throw Error('먼저 위키 계정으로 로그인하세요.');
- const password=prompt(username+' 위키 계정 비밀번호를 입력하세요. 서버 계정이 없으면 같은 아이디와 비밀번호로 자동 연결됩니다.');
- if(!password)return false;
- const send=async(path)=>{let r,data;try{r=await fetch(apiBase+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});data=await r.json().catch(()=>({}));}catch(e){throw Error('인증 요청 실패 ('+path+'): '+String(e?.message||e));}return {res:r,data};};
- const authError=(label,result)=>label+' (HTTP '+result.res.status+')'+(result.data.error?' · '+result.data.error:'')+(result.data.diagnostic?' · 진단: '+result.data.diagnostic:'')+(result.data.path?' · 서버 경로: '+result.data.path:'');
- let result=await send('/api/auth/login');
- if(result.res.status===401){
-  const created=await send('/api/auth/register');
-  if(created.res.ok)result=await send('/api/auth/login');
-  else if(created.res.status===409)throw Error('같은 아이디의 서버 계정이 이미 있습니다. 서버 계정 비밀번호가 위키 계정과 다를 수 있어요.');
-  else throw Error(authError('계정 자동 연결에 실패했습니다.',created));
- }
- if(!result.res.ok||!result.data.token)throw Error(authError('서버 인증에 실패했습니다.',result));
- apiToken=result.data.token;sessionStorage.setItem('seed-api-token',apiToken);return true
+$('deleteBtn').onclick=async()=>{if(!can('delete',current)){status('삭제 권한이 없습니다.');return}if(!current||!confirm('문서 "'+current+'"를 삭제할까요?'))return;await apiFetch('/api/documents/'+encodeURIComponent(current),{method:'DELETE'});delete docs[current];current='';updateList();$('pageTitle').textContent='대문';$('view').innerHTML='<p>문서를 선택하거나 새로 만들어 주세요.</p>';status('삭제 완료')};$('historyBtn').onclick=()=>{if(!can('history',current)){status('역사 열람 권한이 없습니다.');return}history()};$('moveBtn').onclick=()=>{if(!can('move',current)){status('이동 권한이 없습니다.');return}if(!current||!docs[current])return;const n=prompt('새 문서 제목',current);if(n&&n!==current)commit(n,docs[current].text,false).then(()=>status('문서를 이동했습니다.'))};$('talkBtn').onclick=()=>openDiscussions(current);$('navTalk').onclick=e=>{e.preventDefault();openDiscussions('')};$('navFiles').onclick=e=>{e.preventDefault();$('namespaceFilter').value='파일';updateList()};$('navPermissions').onclick=e=>{e.preventDefault();openPermissions()};$('aclBtn').onclick=openDocAcl;async function remoteLogin(){
+ if(apiToken){await apiFetch('/api/auth/me');return true}
+ await authenticate();return !!apiToken;
 }
-async function apiFetch(path,options={}){const headers=new Headers(options.headers||{});if(apiToken)headers.set('Authorization','Bearer '+apiToken);const res=await fetch(apiBase+path,{...options,headers});const data=await res.json().catch(()=>({}));if(!res.ok)throw Error((data.error||'API 오류')+' (HTTP '+res.status+', '+path+')'+(data.diagnostic?' · 진단: '+data.diagnostic:'')+(data.path&&data.path!==path?' · 서버 경로: '+data.path:''));return data}
-async function syncServer(){try{if(!await remoteLogin())return;status('서버 문서 확인 중…');const listed=await apiFetch('/api/documents');const remoteNames=new Set((listed.documents||[]).map(x=>x.title));let pushed=0,pulled=0;
-for(const [name,doc] of Object.entries(docs)){if(!remoteNames.has(name)){await apiFetch('/api/documents/'+encodeURIComponent(name),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:doc.text,summary:doc.summary||'초기 동기화'})});pushed++}}
-for(const item of (listed.documents||[])){if(!docs[item.title]){const got=await apiFetch('/api/documents/'+encodeURIComponent(item.title));const d=got.document;if(d){docs[d.title]={text:d.content,history:[],updatedAt:d.updated_at||new Date().toISOString(),summary:'서버에서 가져옴'};pulled++}}}
-await persist();updateList();if(current&&docs[current])show(current);status('서버 동기화 완료 · 업로드 '+pushed+'개 / 다운로드 '+pulled+'개');
-}catch(e){status('서버 동기화 실패: '+e.message)}}
-$('serverSyncBtn').onclick=syncServer;$('uploadBtn').onclick=async()=>{if(!can('upload',current||'파일:')){status('현재 문서의 파일 올리기 권한이 없습니다.');return}try{if(await remoteLogin())$('uploadFile').click()}catch(e){status(e.message)}};
+async function apiFetch(path,options={}){
+ const headers=new Headers(options.headers||{});
+ if(apiToken)headers.set('Authorization','Bearer '+apiToken);
+ const res=await fetch(apiBase+path,{...options,headers});
+ const data=await res.json().catch(()=>({}));
+ if(!res.ok)throw Error((data.error||'API 오류')+' (HTTP '+res.status+', '+path+')'+(data.diagnostic?' · 진단: '+data.diagnostic:''));
+ return data;
+}
+async function syncServer(){
+ try{
+  if(!await remoteLogin())return;
+  const remote=await apiFetch('/api/documents?includeContent=1');
+  docs={};
+  for(const item of remote.documents||[])docs[item.title]={text:item.content||'',history:[],updatedAt:item.updated_at||'',summary:'',serverRevision:item.revision||0};
+  updateList();if(current&&docs[current])await show(current);
+  status('서버에서 최신 문서 '+Object.keys(docs).length+'개를 불러왔습니다.');
+ }catch(e){status('서버 불러오기 실패: '+e.message)}
+}
+$('serverSyncBtn').onclick=syncServer;
+$('uploadBtn').onclick=async()=>{if(!can('upload',current||'파일:')){status('현재 문서의 파일 올리기 권한이 없습니다.');return}try{if(await remoteLogin())$('uploadFile').click()}catch(e){status(e.message)}};
 $('uploadFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;const target=current||'파일:';if(!can('upload',target)){status('파일 올리기 권한이 없습니다.');e.target.value='';return}if(f.size>5*1024*1024){status('파일은 5MB 이하만 올릴 수 있습니다.');e.target.value='';return}try{if(!apiToken&&!await remoteLogin())return;const form=new FormData();form.append('file',f);form.append('documentTitle',target);status('Chris_seed-files에 업로드 중…');let res=await fetch(apiBase+'/api/files',{method:'POST',headers:{Authorization:'Bearer '+apiToken},body:form});let data=await res.json().catch(()=>({}));if(res.status===401){apiToken='';sessionStorage.removeItem('seed-api-token');if(await remoteLogin()){res=await fetch(apiBase+'/api/files',{method:'POST',headers:{Authorization:'Bearer '+apiToken},body:form});data=await res.json().catch(()=>({}))}}if(!res.ok||!data.file)throw Error(data.error||'파일 업로드에 실패했습니다.');const fdata=data.file,n='파일:'+f.name;docs[n]={text:'__SEED_FILE_REMOTE__:'+JSON.stringify(fdata),history:[],updatedAt:new Date().toISOString()};await persist();updateList();show(n);status('파일을 Chris_seed-files에 업로드했습니다.');}catch(err){status(err.message)}finally{e.target.value=''}};$('historyList').onclick=async e=>{let b=e.target.closest('[data-rev]');if(!b||!current)return;let v=docs[current].history[+b.dataset.rev];if(v&&confirm('이전 버전을 복원할까요?')){await commit(current,v.text,false);status('이전 버전을 복원했습니다.')}};
 $('search').oninput=updateList;$('namespaceFilter').onchange=updateList;$('sortBtn').onclick=()=>{reverse=!reverse;updateList()};$('doclist').onclick=e=>{let b=e.target.closest('[data-doc]');if(b){if(dirty&&!confirm('편집 중인 변경 사항을 버릴까요?'))return;show(b.dataset.doc)}};$('view').onclick=e=>{let a=e.target.closest('[data-doc]');if(a){e.preventDefault();if(docs[a.dataset.doc]||a.dataset.doc.startsWith('분류:'))show(a.dataset.doc);else if(confirm('문서가 없습니다. 새로 만들까요?')){current='';edit(true);$('title').value=a.dataset.doc}}};
 $('source').oninput=queue;$('title').oninput=queue;$('editbar').onclick=e=>{let b=e.target.closest('[data-insert]');if(!b)return;let t=$('source');t.setRangeText(b.dataset.insert,t.selectionStart,t.selectionEnd,'end');t.focus();queue()};
@@ -268,44 +315,81 @@ $('accountBtn').onclick=async()=>{if(!currentUser)return;if(!confirm('현재 계
 $('homeLink').onclick=$('navHome').onclick=e=>{e.preventDefault();if(docs['시작하기'])show('시작하기')};$('navHelp').onclick=e=>{e.preventDefault();if(docs['문법 도움말'])show('문법 도움말')};$('navRecent').onclick=e=>{e.preventDefault();openRecent()};$('navCategories').onclick=e=>{e.preventDefault();openCategories()};$('navUser').onclick=e=>{e.preventDefault();let u=localStorage.getItem('seed-username')||'익명',n='사용자:'+u;if(!docs[n])docs[n]={text:'== '+u+'의 사용자 문서 ==\n개인 소개 및 연습 공간입니다.\n',history:[]};persist().then(()=>show(n))};
 
 
-async function passwordRecord(password){
- const salt=crypto.getRandomValues(new Uint8Array(16)),material=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
- const bits=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},material,256);
- return {salt:Array.from(salt),hash:Array.from(new Uint8Array(bits)),iterations:310000};
-}
-async function passwordMatches(password,record){
- const material=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
- const bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new Uint8Array(record.salt),iterations:record.iterations||310000,hash:'SHA-256'},material,256));
- return bits.length===record.hash.length&&bits.every((v,i)=>v===record.hash[i]);
-}
 function showAuthError(message){const e=$('authError');if(e)e.textContent=message}
 async function authenticate(){
- accounts={};try{accounts=JSON.parse(localStorage.getItem('seed-local-accounts')||'{}')}catch(e){accounts={}}
- const overlay=document.createElement('div');overlay.id='authOverlay';overlay.className='auth-overlay';
- const first=!accounts[ROOT_USER];
- overlay.innerHTML='<section class="auth-card"><div class="auth-brand">α The Seed</div><h2 id="authTitle">'+(first?'최고 관리자 계정 만들기':'로그인')+'</h2><p id="authDescription">'+(first?'처음 실행입니다. 관리자 계정의 비밀번호를 설정하세요.':'계정으로 로그인하거나 새 계정을 만드세요.')+'</p><form id="authForm"><label class="form-label">사용자명</label><input class="form-control mb-3" id="authName" autocomplete="username" '+(first?'value="관리자" readonly':'')+' required><label class="form-label">비밀번호</label><input class="form-control mb-3" id="authPassword" type="password" autocomplete="current-password" minlength="8" required><div id="authConfirmWrap" '+(first?'':'hidden')+'><label class="form-label">비밀번호 확인</label><input class="form-control mb-3" id="authConfirm" type="password" minlength="8"></div><div class="text-danger small mb-2" id="authError" role="alert"></div><button class="btn btn-primary w-100" id="authSubmit">'+(first?'관리자 계정 생성':'로그인')+'</button></form><div class="auth-switch mt-3" id="authSwitch">'+(first?'최고 관리자 계정은 고정 사용자명으로 생성됩니다.':'계정이 없나요? <button type="button" class="btn btn-link p-0" id="authToSignup">회원가입</button>')+'</div><div class="small text-secondary mt-3">이 로그인은 현재 브라우저에 저장되는 로컬 계정입니다. 다른 기기와 계정이 공유되거나 서버에서 인증되는 방식은 아닙니다.</div></section>';
- document.body.appendChild(overlay);
- let mode=first?'setup':'login';
- const paint=()=>{const setup=mode==='setup',signup=mode==='signup';$('authTitle').textContent=setup?'최고 관리자 계정 만들기':signup?'회원가입':'로그인';$('authDescription').textContent=setup?'관리자 계정의 비밀번호를 설정하세요.':signup?'새 사용자 계정을 만듭니다.':'계정 정보를 입력하세요.';$('authName').readOnly=setup;$('authName').value=setup?ROOT_USER:'';$('authPassword').value='';$('authConfirm').value='';$('authConfirmWrap').hidden=!(setup||signup);$('authSubmit').textContent=setup?'관리자 계정 생성':signup?'회원가입':'로그인';$('authSwitch').innerHTML=setup?'최고 관리자 사용자명은 관리자이며 변경할 수 없습니다.':signup?'이미 계정이 있나요? <button type="button" class="btn btn-link p-0" id="authToLogin">로그인</button>':'계정이 없나요? <button type="button" class="btn btn-link p-0" id="authToSignup">회원가입</button>';const b=$('authToSignup');if(b)b.onclick=()=>{mode='signup';paint()};const l=$('authToLogin');if(l)l.onclick=()=>{mode='login';paint()};showAuthError('')};
- paint();
- $('authForm').onsubmit=async e=>{e.preventDefault();const name=$('authName').value.trim(),pw=$('authPassword').value,confirmPw=$('authConfirm').value;try{
-  if(pw.length<8)throw Error('비밀번호는 8자 이상이어야 합니다.');
-  if(mode==='setup'||mode==='signup'){
-   if(mode==='setup'&&name!==ROOT_USER)throw Error('최고 관리자 이름은 관리자입니다.');
-   if(mode==='signup'&&(!/^[가-힣A-Za-z0-9_.-]{2,20}$/.test(name)||name===ROOT_USER||name.includes(':')))throw Error('사용자명은 2~20자의 한글·영문·숫자·._-만 사용할 수 있습니다. 관리자 이름은 예약되어 있습니다.');
-   if(accounts[name])throw Error('이미 사용 중인 사용자명입니다.');
+ const statusRes=await fetch(apiBase+'/api/auth/status');
+ const serverStatus=await statusRes.json().catch(()=>({}));
+ if(!statusRes.ok)throw Error('서버 상태를 확인할 수 없습니다.');
+ if(apiToken){
+  try{
+   const me=await apiFetch('/api/auth/me');
+   currentUser=me.user.username;serverRole=me.user.role||'member';
+  }catch(e){apiToken='';sessionStorage.removeItem('seed-api-token')}
+ }
+ if(!apiToken){
+  if(serverStatus.needsAdminSetup){
+   const setupToken=prompt('서버 최고 관리자 초기 설정 토큰을 입력하세요. (GitHub Actions에 등록한 ADMIN_SETUP_TOKEN)');
+   if(!setupToken)throw Error('최고 관리자 초기 설정이 취소되었습니다.');
+   const pw=prompt('서버 최고 관리자 비밀번호를 설정하세요. 12자 이상');
+   if(!pw||pw.length<12)throw Error('관리자 비밀번호는 12자 이상이어야 합니다.');
+   const confirmPw=prompt('관리자 비밀번호를 다시 입력하세요.');
    if(pw!==confirmPw)throw Error('비밀번호 확인이 일치하지 않습니다.');
-   accounts[name]=await passwordRecord(pw);localStorage.setItem('seed-local-accounts',JSON.stringify(accounts));
-   aclState.users[name]=aclState.users[name]||{permissions:[],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};
-   if(mode==='setup'){aclState.owner=ROOT_USER;aclState.users[ROOT_USER].permissions=[...new Set([...(aclState.users[ROOT_USER].permissions||[]),'developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'])]}
-   if(!docs['사용자:'+name])docs['사용자:'+name]={text:'== '+name+' ==\\n개인 사용자 문서입니다.\\n',history:[]};
-   await persist();currentUser=name;sessionStorage.setItem('seed-session-user',name);sessionStorage.removeItem('seed-session-user');sessionStorage.setItem('seed-session-user',name);overlay.remove();$('accountBtn').textContent='계정: '+name;status(name+' 계정으로 로그인했습니다.');return;
+   const setup=await fetch(apiBase+'/api/setup/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({setupToken,password:pw})});
+   const setupData=await setup.json().catch(()=>({}));
+   if(!setup.ok)throw Error(setupData.error||'최고 관리자 설정에 실패했습니다.');
+   const login=await fetch(apiBase+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'관리자',password:pw})});
+   const loginData=await login.json().catch(()=>({}));
+   if(!login.ok)throw Error(loginData.error||'관리자 로그인에 실패했습니다.');
+   apiToken=loginData.token;currentUser=loginData.user.username;serverRole=loginData.user.role;
+   sessionStorage.setItem('seed-api-token',apiToken);
+  }else{
+   const suggested=sessionStorage.getItem('seed-session-user')||'';
+   const username=(prompt('서버 사용자명',suggested)||'').trim();
+   if(!username)throw Error('로그인이 취소되었습니다.');
+   const password=prompt(username+' 서버 계정 비밀번호를 입력하세요.');
+   if(!password)throw Error('로그인이 취소되었습니다.');
+   let response=await fetch(apiBase+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
+   let data=await response.json().catch(()=>({}));
+   if(response.status===401&&confirm('서버 계정이 없습니다. 이 정보로 새 계정을 만들까요?')){
+    response=await fetch(apiBase+'/api/auth/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
+    data=await response.json().catch(()=>({}));
+    if(response.ok){
+     response=await fetch(apiBase+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username,password})});
+     data=await response.json().catch(()=>({}));
+    }
+   }
+   if(!response.ok||!data.token)throw Error(data.error||'서버 로그인에 실패했습니다.');
+   apiToken=data.token;currentUser=data.user.username;serverRole=data.user.role||'member';
+   sessionStorage.setItem('seed-api-token',apiToken);sessionStorage.setItem('seed-session-user',currentUser);
   }
-  if(!accounts[name]||!(await passwordMatches(pw,accounts[name])))throw Error('사용자명 또는 비밀번호가 올바르지 않습니다.');
-  currentUser=name;sessionStorage.setItem('seed-session-user',name);if(!aclState.users[name])aclState.users[name]={permissions:[],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};await persist();overlay.remove();$('accountBtn').textContent='계정: '+name;status(name+' 계정으로 로그인했습니다.');
- }catch(err){showAuthError(err.message)}};
+ }
+ const aclResult=await apiFetch('/api/settings/acl');
+ aclState=window.SeedACL.normalize(aclResult.acl||window.SeedACL.fresh());
+ if(!aclState.owner&&serverRole==='admin')aclState.owner=currentUser;
+ if(!aclState.users[currentUser])aclState.users[currentUser]={permissions:[],groups:[],createdAt:new Date().toISOString(),flags:[],contributed:false};
+ if(serverRole==='admin'||serverRole==='developer'){
+  aclState.users[currentUser].permissions=[...new Set([...(aclState.users[currentUser].permissions||[]),'developer','admin','grant','aclgroup','nsacl','config','manage_thread','delete_thread','api_access'])];
+  aclState.owner=currentUser;
+  await persist();
+ }
+ const remote=await apiFetch('/api/documents?includeContent=1');
+ const serverDocs={};
+ for(const item of remote.documents||[])serverDocs[item.title]={text:item.content||'',history:[],updatedAt:item.updated_at||'',summary:'',serverRevision:item.revision||0};
+ if(Object.keys(legacyDocs).length&&confirm('이 기기의 기존 로컬 문서 '+Object.keys(legacyDocs).length+'개를 서버로 이전할까요?\n\n최신 데이터가 있는 컴퓨터에서만 [확인]을 누르세요. 폰의 오래된 자료라면 [취소]를 누르세요. 기존 서버 문서는 같은 제목일 때 이 기기의 내용으로 갱신됩니다.')){
+  let moved=0;
+  for(const [name,doc] of Object.entries(legacyDocs)){
+   const expected=serverDocs[name]?.serverRevision||0;
+   await apiFetch('/api/documents/'+encodeURIComponent(name),{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({content:doc.text,summary:'기존 기기 데이터 이전',expectedRevision:expected})});
+   moved++;
+  }
+  const refreshed=await apiFetch('/api/documents?includeContent=1');
+  for(const item of refreshed.documents||[])serverDocs[item.title]={text:item.content||'',history:[],updatedAt:item.updated_at||'',summary:'',serverRevision:item.revision||0};
+  status('기존 문서 '+moved+'개를 서버로 이전했습니다.');
+ }
+ docs=serverDocs;
+ $('accountBtn').textContent='계정: '+currentUser;
+ $('vaultState').textContent='☁ 서버 저장 · '+esc(currentUser)+' · '+(serverRole==='admin'?'최고 관리자':'회원');
 }
-
 function openPermissions(){if(!window.SeedACL.has(aclState,currentUser,'grant')&&!window.SeedACL.has(aclState,currentUser,'admin')&&!window.SeedACL.has(aclState,currentUser,'developer')){status('권한 관리에는 grant 권한이 필요합니다.');return}
  current='';editing=false;$('pageTitle').textContent='사용자 권한';$('crumbName').textContent='특수:권한';$('pageActions').hidden=true;$('history').hidden=true;$('editor').style.display='none';$('view').hidden=false;
  const users=Object.entries(aclState.users).map(([u,v])=>'<tr><td>'+esc(u)+(u===ROOT_USER?' <span class="badge bg-red-lt">최고 관리자</span>':'')+'</td><td>'+esc((v.permissions||[]).join(', ')||'없음')+'</td><td>'+(u===ROOT_USER?'<span class="text-secondary">보호됨</span>':'<button data-grant-user="'+esc(u)+'">선택</button>')+'</td></tr>').join('');
