@@ -2,6 +2,11 @@ name: Deploy Chris_seed Cloudflare Worker
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare/**'
+      - '.github/workflows/deploy-cloudflare.yml'
 
 jobs:
   deploy:
