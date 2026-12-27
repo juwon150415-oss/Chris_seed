@@ -106,6 +106,12 @@ async function route(request, env) {
     return json({ token, user: { id: user.id, username: user.username, role: user.role } });
   }
 
+  if (path === "/api/auth/status" && request.method === "GET") {
+    const admins = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role IN ('admin','developer') AND disabled=0").first();
+    const users = await env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE disabled=0").first();
+    return json({ needsAdminSetup: admins.n === 0, userCount: users.n });
+  }
+
   if (path === "/api/auth/me" && request.method === "GET") {
     const user = await requireUser(request, env);
     return user ? json({ user }) : fail("로그인이 필요합니다.", 401);
@@ -127,20 +133,20 @@ async function route(request, env) {
     return json({ ok: true });
   }
 
-  if (path === "/api/auth/me/unused") return fail("요청한 API를 찾을 수 없습니다.", 404);
-  if (!user) return fail("로그인이 필요합니다.", 401);
-
   if (path === "/api/documents" && request.method === "GET") {
     const q = (url.searchParams.get("q") || "").slice(0, 100);
-    const rows = await env.DB.prepare("SELECT title,namespace,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 1000")
-      .bind(`%${q}%`).all();
+    const includeContent = url.searchParams.get("includeContent") === "1";
+    const query = includeContent
+      ? "SELECT title,namespace,content,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 1000"
+      : "SELECT title,namespace,updated_by,updated_at,revision FROM documents WHERE title LIKE ? ORDER BY title LIMIT 1000";
+    const rows = await env.DB.prepare(query).bind(`%${q}%`).all();
     return json({ documents: rows.results || [] });
   }
   const revisionMatch = path.match(/^\/api\/documents\/(.+)\/revisions$/);
   if (revisionMatch && request.method === "GET") {
     const title = decodeURIComponent(revisionMatch[1]).slice(0, 200);
     if (!(await allowed(env, user, title, "history"))) return fail("문서 역사를 열람할 권한이 없습니다.", 403);
-    const rows = await env.DB.prepare("SELECT r.revision,r.summary,r.created_at,u.username AS editor FROM revisions r JOIN users u ON u.id=r.editor_id WHERE r.title=? ORDER BY r.revision DESC LIMIT 100").bind(title).all();
+    const rows = await env.DB.prepare("SELECT r.revision,r.content,r.summary,r.created_at,u.username AS editor FROM revisions r JOIN users u ON u.id=r.editor_id WHERE r.title=? ORDER BY r.revision DESC LIMIT 100").bind(title).all();
     return json({ revisions: rows.results || [] });
   }
   if (path.startsWith("/api/documents/")) {
