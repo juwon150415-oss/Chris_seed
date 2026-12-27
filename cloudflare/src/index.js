@@ -37,36 +37,47 @@ async function requireUser(request, env) {
   return await auth(request, env);
 }
 async function allowed(env, user, title, action) {
+  // Server roles are the only unconditional ACL bypass.
   if (user.role === "admin" || user.role === "developer") return true;
   const setting = await env.DB.prepare("SELECT setting_value FROM wiki_settings WHERE setting_key='acl'").first();
   if (setting?.setting_value) {
     let state;
     try { state = JSON.parse(setting.setting_value); } catch { state = null; }
     if (state) {
-      const account = state.users?.[user.username] || {};
+      const username = String(user.username || "");
+      const accountKey = Object.keys(state.users || {}).find(k => k.toLowerCase() === username.toLowerCase());
+      const account = accountKey ? state.users[accountKey] || {} : {};
       const permissions = new Set(account.permissions || []);
-      for (const [name, group] of Object.entries(state.groups || {})) {
-        if ((group.members || []).includes(user.username)) for (const p of (group.permissions || [])) permissions.add(p);
+      for (const group of Object.values(state.groups || {})) {
+        if ((group.members || []).some(name => String(name).toLowerCase() === username.toLowerCase()))
+          for (const permission of (group.permissions || [])) permissions.add(permission);
       }
       if (permissions.has("admin") || permissions.has("developer")) return true;
       const ns = title.includes(":") ? title.split(":")[0] : "일반";
-      const matches = (rules) => {
-        for (const rule of (Array.isArray(rules) ? rules : [])) {
-          const subject = String(rule.subject || "");
-          let match = subject === "any" || (subject === "member" && !!state.users?.[user.username]) ||
-            (subject === "contributor" && !!account.contributed);
-          if (subject.startsWith("user:")) match = subject.slice(5).toLowerCase() === user.username.toLowerCase();
-          if (subject.startsWith("group:")) match = (state.groups?.[subject.slice(6)]?.members || []).includes(user.username);
-          if (subject.startsWith("perm:")) match = permissions.has(subject.slice(5));
-          if (subject === "member_signup_15days_ago" && account.createdAt) match = Date.now() - Date.parse(account.createdAt) >= 15 * 86400000;
-          if (match) return rule.effect !== "deny";
-        }
-        return null;
+      const subjectMatches = (subject) => {
+        if (subject === "any") return true;
+        if (subject === "member") return user.role === "member";
+        if (subject === "contributor") return !!account.contributed;
+        if (subject === "mobile_verified_member" || subject === "auto_verified_member")
+          return (account.flags || []).includes(subject);
+        if (subject === "member_signup_15days_ago" && account.createdAt)
+          return Date.now() - Date.parse(account.createdAt) >= 15 * 86400000;
+        if (subject.startsWith("user:"))
+          return subject.slice(5).toLowerCase() === username.toLowerCase();
+        if (subject.startsWith("group:"))
+          return (state.groups?.[subject.slice(6)]?.members || []).some(name => String(name).toLowerCase() === username.toLowerCase());
+        if (subject.startsWith("perm:")) return permissions.has(subject.slice(5));
+        if (subject === "match_username_and_document_title")
+          return String(title).replace(/^사용자:/, "").toLowerCase() === username.toLowerCase();
+        return false;
       };
-      const namespaceDecision = matches(state.nsRules?.[ns]?.[action]);
-      if (namespaceDecision !== null) return namespaceDecision;
-      const documentDecision = matches(state.docRules?.[title]?.[action]);
-      if (documentDecision !== null) return documentDecision;
+      const matching = (rules) => (Array.isArray(rules) ? rules : []).filter(rule => subjectMatches(String(rule.subject || "")));
+      const docMatches = matching(state.docRules?.[title]?.[action]);
+      const namespaceMatches = matching(state.nsRules?.[ns]?.[action]);
+      // A matching deny always wins, so a broader allow cannot cancel a prohibition.
+      if ([...docMatches, ...namespaceMatches].some(rule => rule.effect === "deny")) return false;
+      if (docMatches.some(rule => rule.effect === "allow")) return true;
+      if (namespaceMatches.some(rule => rule.effect === "allow")) return true;
       return true;
     }
   }
@@ -79,9 +90,10 @@ async function allowed(env, user, title, action) {
     if (rule.subject_type === "user") match = rule.subject_value.toLowerCase() === user.username.toLowerCase();
     if (rule.subject_type === "group") {
       const group = await env.DB.prepare("SELECT members_json FROM acl_groups WHERE name=?").bind(rule.subject_value).first();
-      if (group) { try { match = JSON.parse(group.members_json).includes(user.username); } catch {} }
+      if (group) { try { match = JSON.parse(group.members_json).some(name => String(name).toLowerCase() === user.username.toLowerCase()); } catch {} }
     }
-    if (match) return rule.effect === "allow";
+    if (match && rule.effect === "deny") return false;
+    if (match && rule.effect === "allow") return true;
   }
   return true;
 }
