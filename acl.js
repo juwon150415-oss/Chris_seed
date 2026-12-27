@@ -15,9 +15,13 @@ function has(s,u,p){let r=roles(s,u);return r.has('developer')||r.has('admin')||
 function subjectMatches(subject,u,s,doc){const user=s.users[u]||{};if(subject==='any')return true;if(subject==='member')return !!s.users[u];if(subject==='member_signup_15days_ago')return !!user.createdAt&&(Date.now()-Date.parse(user.createdAt)>=15*86400000);if(subject==='contributor')return !!user.contributed;if(subject==='mobile_verified_member'||subject==='auto_verified_member')return (user.flags||[]).includes(subject);if(subject==='match_username_and_document_title')return String(doc||'').replace(/^사용자:/,'')===u;if(subject==='user:'+u)return true;if(subject.startsWith('group:'))return (s.groups[subject.slice(6)]?.members||[]).includes(u);if(subject.startsWith('perm:'))return has(s,u,subject.slice(5));return false}
 function decide(rules,u,s,doc){if(!Array.isArray(rules)||!rules.length)return null;for(const r of rules){if(subjectMatches(r.subject,u,s,doc))return r.effect==='deny'?false:true}return null}
 function can(s,u,action,doc){s=normalize(s);if(has(s,u,'developer')||has(s,u,'admin'))return true;
- let ns=String(doc||'').includes(':')?String(doc).split(':')[0]:'일반';
- let nr=decide(s.nsRules[ns]?.[action],u,s,doc);if(nr!==null)return nr;
- let dr=decide(s.docRules[doc]?.[action],u,s,doc);if(dr!==null)return dr;
+ const ns=String(doc||'').includes(':')?String(doc).split(':')[0]:'일반';
+ const nsRules=s.nsRules[ns]?.[action],docRules=s.docRules[doc]?.[action];
+ const matches=(rules)=>{if(!Array.isArray(rules))return [];return rules.filter(r=>subjectMatches(r.subject,u,s,doc))};
+ const all=[...matches(docRules),...matches(nsRules)];
+ if(all.some(r=>r.effect==='deny'))return false;
+ if(matches(docRules).some(r=>r.effect==='allow'))return true;
+ if(matches(nsRules).some(r=>r.effect==='allow'))return true;
  return true;
 }
 function log(s,actor,target,action,detail){s.logs.unshift({time:new Date().toISOString(),actor,target,action,detail});s.logs=s.logs.slice(0,500)}
