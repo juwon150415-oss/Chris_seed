@@ -157,9 +157,29 @@ async function route(request, env) {
     return json({ acl: row ? JSON.parse(row.setting_value) : null });
   }
   if (path === "/api/settings/acl" && request.method === "PUT") {
-    if (!['admin','developer'].includes(user.role)) return fail("ACL 설정은 최고 관리자만 변경할 수 있습니다.", 403);
     const data = await body(request);
-    if (!data || !data.acl || typeof data.acl !== "object") return fail("ACL 데이터가 올바르지 않습니다.");
+    if (!data || !data.acl || typeof data.acl !== "object" || Array.isArray(data.acl))
+      return fail("ACL 데이터가 올바르지 않습니다.");
+    const isServerAdmin = ['admin','developer'].includes(user.role);
+    const existingRow = await env.DB.prepare("SELECT setting_value FROM wiki_settings WHERE setting_key='acl'").first();
+    let existing = {};
+    try { existing = existingRow?.setting_value ? JSON.parse(existingRow.setting_value) : {}; } catch {}
+    if (!isServerAdmin) {
+      const account = existing.users?.[user.username] || {};
+      const permissions = new Set(account.permissions || []);
+      for (const group of Object.values(existing.groups || {})) {
+        if ((group.members || []).includes(user.username))
+          for (const permission of (group.permissions || [])) permissions.add(permission);
+      }
+      if (!permissions.has("nsacl") && !permissions.has("admin") && !permissions.has("developer"))
+        return fail("ACL 규칙을 수정하려면 nsacl 권한이 필요합니다.", 403);
+      // nsacl members may edit access rules only; account roles and groups remain server-controlled.
+      data.acl = {
+        ...existing,
+        docRules: data.acl.docRules && typeof data.acl.docRules === "object" ? data.acl.docRules : (existing.docRules || {}),
+        nsRules: data.acl.nsRules && typeof data.acl.nsRules === "object" ? data.acl.nsRules : (existing.nsRules || {})
+      };
+    }
     await env.DB.prepare("INSERT INTO wiki_settings(setting_key,setting_value,updated_at) VALUES('acl',?,CURRENT_TIMESTAMP) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value,updated_at=CURRENT_TIMESTAMP")
       .bind(JSON.stringify(data.acl)).run();
     return json({ ok: true });
